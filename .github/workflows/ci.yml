@@ -240,7 +240,8 @@ jobs:
   e2e-smoke:
     name: e2e-smoke
     needs: [build, test]
-    runs-on: ubuntu-latest
+    # Playwright has no Chromium build for ubuntu-latest (26.04) yet.
+    runs-on: ubuntu-24.04
     env:
       DATABASE_URL: postgresql://test@localhost:5432/aifsm_test
       AUTH_SECRET: ci-e2e-test-secret-not-used-in-production!!
