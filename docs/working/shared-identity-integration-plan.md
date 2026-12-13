@@ -38,3 +38,27 @@ No cross-app code is part of this change.
 - No code, migration or route was added.
 - No Central call was tested. Central is not reachable from this change.
 - Issue #28 stays open until steps 1 to 5 are done and tested.
+
+## Update 2026-12-13: sign-in through Titan Central is wired (off by default)
+
+Contracts read from Central (`docs/CONNECT_YOUR_APPS.md`, `docs/EVENTS.md`, `deploy/logto-applications.json`,
+`tools/logto-provision`, `packages/control-plane/src/plan-catalogue.ts`, `product-entitlement-map.json`).
+
+| Piece | Where |
+| --- | --- |
+| Settings | `.env.example`, Titan Central block. Names are exactly what Central's provisioning tool writes into `sorted.env`. Read by `apps/web/lib/central/field-sign-in.ts`. |
+| Switch | `TITAN_SORTED_CENTRAL_ENABLED=true`. Off: the routes below answer 404 and the login page shows no Titan button. |
+| Start | `GET /auth/titan/field/start`: Logto authorize with PKCE, state, nonce, `resource=urn:titan-central:app:sorted`, scopes from `TITAN_OIDC_SCOPES`. |
+| Callback | `GET /auth/titan/field/callback` (registered in Logto for app id `field`). Code exchange with the client secret, ID token checked against the client id. |
+| Company | The person's linked memberships (`organisation_memberships`, migration 210) are each checked with Central `GET /v1/access/check?application=field&action=session:open`. One allowed: session opens. Several allowed: the person is sent to Central's sign-in and company list (`<TITAN_CENTRAL_ORIGIN>/auth/central/start`). None: refused. Sorted never takes a company from a claim, query or form. |
+| Plans | `session:open` is granted by the `sorted_byo_keys`, `sorted_standard_ai` and `sorted_unlimited_ai` plans. A Central-scoped session lasts 12 hours, so the plan answer is asked again at least twice a day. |
+| Revocation | `POST /api/integrations/central/session-revoked` takes Central's signed `session_revoked` event (HMAC with `CENTRAL_OUTBOX_SECRET`). Migration 212 stores the newest generation per membership; `lib/auth/session.ts` refuses a session issued under an older one. |
+| Sign-out | `POST /api/v1/auth/logout` also returns Logto's end-session address (`<issuer>/session/end` with `client_id` and the registered post-logout URI) for a Central session; the app follows it. |
+
+Still open, outside this repository:
+
+- Linking a Central identity to a Sorted user (`organisation_memberships` rows) has no writer yet (Sorted #38). Until rows exist, every Central sign-in ends with "not linked".
+- Central does not yet hand the chosen company back to a product (Central #186, #32). A person allowed in several companies is sent to Central's list but cannot yet land in Sorted for a chosen company.
+- Central's outbox worker needs a route per company for Sorted's `session_revoked` URL with the same secret.
+- Central emits `session_revoked` for membership and sign-out changes, not for a lapsed plan; the 12-hour session covers that.
+- One staging sign-in, then switch on (Central #141, #160). The older `/api/central/sign-in` path (TITAN_FIELD_* names) is superseded by the routes above and can be retired.

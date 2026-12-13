@@ -98,4 +98,11 @@ describe("membership currency for a session", () => {
     expect(membershipIsCurrent(null, 4)).toBe(false);
     expect(membershipIsCurrent({ state: "active", revision: 4 }, Number.NaN)).toBe(false);
   });
+
+  it("ends a Central sign-in session once Central's session generation moves on (migration 212)", () => {
+    expect(membershipIsCurrent({ state: "active", revision: 4, centralSessionGeneration: 2 }, 4, 2)).toBe(true);
+    expect(membershipIsCurrent({ state: "active", revision: 4, centralSessionGeneration: 3 }, 4, 2)).toBe(false);
+    expect(membershipIsCurrent({ state: "active", revision: 4 }, 4, 2)).toBe(false);
+    expect(membershipIsCurrent({ state: "active", revision: 4, centralSessionGeneration: 3 }, 4)).toBe(true);
+  });
 });

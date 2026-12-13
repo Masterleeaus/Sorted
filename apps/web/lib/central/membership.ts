@@ -6,9 +6,10 @@
  * under a session (queryOneForSession), so row-level security applies.
  */
 
-import { queryOne, queryOneForSession } from "@/lib/db";
+import { query, queryOne, queryOneForSession } from "@/lib/db";
 import type { SessionPayload } from "@/lib/auth/session";
 import type { MembershipRecord } from "./tenant";
+import type { LinkedMembership } from "./field-sign-in";
 
 type ResolverRow = {
   account_id: string;
@@ -43,13 +44,58 @@ async function lookupOrganisationMembership(
 export async function readSessionMembership(
   session: SessionPayload,
   organisationId: string,
-): Promise<{ state: string; revision: number } | null> {
-  const row = await queryOneForSession<{ state: string; revision: number }>(
+): Promise<{ state: string; revision: number; centralSessionGeneration: number } | null> {
+  const row = await queryOneForSession<{ state: string; revision: number; central_session_generation: number }>(
     session,
-    `SELECT state, revision
+    `SELECT state, revision, central_session_generation
        FROM organisation_memberships
       WHERE account_id = $1 AND user_id = $2 AND titan_organisation_id = $3`,
     [session.accountId, session.userId, organisationId],
   );
-  return row ? { state: row.state, revision: Number(row.revision) } : null;
+  return row
+    ? { state: row.state, revision: Number(row.revision), centralSessionGeneration: Number(row.central_session_generation) }
+    : null;
+}
+
+type SubjectMembershipRow = {
+  titan_organisation_id: string;
+  account_id: string;
+  user_id: string;
+  role: string;
+  revision: number;
+  central_session_generation: number;
+  [key: string]: unknown;
+};
+
+/**
+ * Active memberships of a verified Central subject (migration 212). Login-time only:
+ * the SECURITY DEFINER function is the one way to read them before a session exists.
+ */
+export async function listCentralSubjectMemberships(subject: string): Promise<LinkedMembership[]> {
+  const rows = await query<SubjectMembershipRow>(
+    `SELECT titan_organisation_id, account_id, user_id, role, revision, central_session_generation
+       FROM list_central_subject_memberships($1)`,
+    [subject],
+  );
+  return rows.map((r) => ({
+    organisationId: r.titan_organisation_id,
+    accountId: r.account_id,
+    userId: r.user_id,
+    role: r.role,
+    revision: Number(r.revision),
+    centralSessionGeneration: Number(r.central_session_generation),
+  }));
+}
+
+/**
+ * Applies Central's session_revoked event: stores a newer generation for the subject in that
+ * organisation, which ends every Sorted session issued under an older one. Returns the rows changed
+ * (0 for a duplicate, a late event, or a subject Sorted has no membership for).
+ */
+export async function endCentralSessions(subject: string, organisationId: string, generation: number): Promise<number> {
+  const row = await queryOne<{ changed: number }>(
+    `SELECT end_central_sessions($1, $2, $3) AS changed`,
+    [subject, organisationId, generation],
+  );
+  return Number(row?.changed ?? 0);
 }

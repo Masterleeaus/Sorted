@@ -9,7 +9,8 @@
 import { decryptJson, encryptJson } from "@/lib/crypto";
 
 export const LOGIN_STATE_COOKIE = "fsm_titan_login";
-export const LOGIN_STATE_PATH = "/auth/titan";
+/** Sent only to /auth/titan/field/start and /auth/titan/field/callback. */
+export const LOGIN_STATE_PATH = "/auth/titan/field";
 export const LOGIN_STATE_MAX_AGE_SECONDS = 600;
 
 interface LoginTransaction {

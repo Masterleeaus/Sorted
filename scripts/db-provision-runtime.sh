@@ -145,7 +145,10 @@ FROM (VALUES
   ('resolve_owner_account_id()'),
   ('resolve_visit_candidate_account(uuid)'),
   ('consume_portal_magic_link(uuid)'),
-  ('consume_portal_email_change(uuid)')
+  ('consume_portal_email_change(uuid)'),
+  -- Titan Central sign-in and session revocation (migration 212).
+  ('list_central_subject_memberships(text)'),
+  ('end_central_sessions(text, text, integer)')
 ) AS t(fn)
 WHERE :'runtime_role' = 'ai_fsm_web' \gexec
 COMMIT;

@@ -9,6 +9,10 @@
  *   2. Titan Central account linking and service calls (link assertions,
  *      client-credentials service client). Throws CentralNotConfiguredError.
  *
+ * Sign-in through Central at /auth/titan/field/* reads its own settings, with the
+ * names Central's provisioning tool writes into sorted.env, in field-sign-in.ts.
+ * readCentralOidcConfig below (CENTRAL_OIDC_*) is no longer used by a route.
+ *
  * Every value comes from the environment. Nothing here has a default that
  * points at a real Central deployment, and nothing is committed. A missing or
  * malformed value throws an error that names the variable, never its value.
@@ -69,6 +73,8 @@ export interface CentralOidcConfig {
   readonly clientId: string;
   readonly clientSecret: string;
   readonly redirectUri: string;
+  /** Space-separated scopes for the authorization request. Defaults to "openid". */
+  readonly scope?: string;
 }
 
 export interface CentralServiceConfig {
@@ -120,12 +126,28 @@ export function readCentralOidcConfig(env: EnvSource = process.env): CentralOidc
   return { origin, audience, clientId, clientSecret, redirectUri };
 }
 
+/** First set value among `names`, or a CentralConfigError naming the first (provisioning) name. */
+function requireOneOf(env: EnvSource, names: readonly string[]): string {
+  for (const name of names) {
+    const value = env[name]?.trim();
+    if (value) return value;
+  }
+  const [first, ...rest] = names;
+  const also = rest.length ? ` (or ${rest.join(", ")})` : "";
+  throw new CentralConfigError(first, `${first}${also} is not set. Set it in the environment (see .env.example).`);
+}
+
+/**
+ * Server-to-server settings. Each value accepts the name Central's provisioning tool writes into
+ * sorted.env first (TITAN_*), then the older CENTRAL_* name.
+ */
 export function readCentralServiceConfig(env: EnvSource = process.env): CentralServiceConfig {
+  const originName = env.TITAN_CENTRAL_ORIGIN?.trim() ? "TITAN_CENTRAL_ORIGIN" : "CENTRAL_ORIGIN";
   return {
-    origin: requireHttpsOrigin(env, "CENTRAL_ORIGIN"),
-    audience: requireValue(env, "CENTRAL_SERVICE_AUDIENCE"),
-    clientId: requireValue(env, "CENTRAL_SERVICE_CLIENT_ID"),
-    clientSecret: requireValue(env, "CENTRAL_SERVICE_CLIENT_SECRET"),
+    origin: requireHttpsOrigin(env, originName),
+    audience: requireOneOf(env, ["TITAN_SERVICE_RESOURCE", "CENTRAL_SERVICE_AUDIENCE"]),
+    clientId: requireOneOf(env, ["TITAN_SERVICE_CLIENT_ID", "CENTRAL_SERVICE_CLIENT_ID"]),
+    clientSecret: requireOneOf(env, ["TITAN_SERVICE_CLIENT_SECRET", "CENTRAL_SERVICE_CLIENT_SECRET"]),
   };
 }
 
@@ -159,12 +181,21 @@ export function readLinkConfig(env: EnvSource = process.env) {
   };
 }
 
+function requireEnvOneOf(names: readonly string[], env: EnvSource): string {
+  for (const name of names) {
+    const value = env[name];
+    if (typeof value === "string" && value.trim() !== "") return value.trim();
+  }
+  throw new CentralNotConfiguredError(names[0]);
+}
+
+/** Service-call settings. The provisioning tool's names come first; the older TITAN_CENTRAL_* names still work. */
 export function readServiceConfig(env: EnvSource = process.env) {
   return {
     origin: requireEnv("TITAN_CENTRAL_ORIGIN", env),
-    tokenEndpoint: requireEnv("TITAN_CENTRAL_TOKEN_ENDPOINT", env),
-    clientId: requireEnv("TITAN_CENTRAL_SERVICE_CLIENT_ID", env),
-    clientSecret: requireEnv("TITAN_CENTRAL_SERVICE_CLIENT_SECRET", env),
-    audience: requireEnv("TITAN_CENTRAL_PRODUCT_AUDIENCE", env),
+    tokenEndpoint: requireEnvOneOf(["TITAN_SERVICE_TOKEN_URL", "TITAN_CENTRAL_TOKEN_ENDPOINT"], env),
+    clientId: requireEnvOneOf(["TITAN_SERVICE_CLIENT_ID", "TITAN_CENTRAL_SERVICE_CLIENT_ID"], env),
+    clientSecret: requireEnvOneOf(["TITAN_SERVICE_CLIENT_SECRET", "TITAN_CENTRAL_SERVICE_CLIENT_SECRET"], env),
+    audience: requireEnvOneOf(["TITAN_SERVICE_RESOURCE", "TITAN_CENTRAL_PRODUCT_AUDIENCE"], env),
   };
 }

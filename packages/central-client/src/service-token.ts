@@ -2,7 +2,8 @@
  * Sorted's client-credentials service token for Titan Central.
  *
  * - Requests a token with the client-credentials grant, client id and secret in HTTP Basic auth.
- * - Audience is fixed to urn:titan-central:product:sorted and sent as the `audience` form field.
+ * - Audience is fixed to urn:titan-central:product:sorted and sent as the RFC 8707 `resource` form field (Logto takes `resource`, not `audience`;
+ *   Central docs/CONNECT_YOUR_APPS.md).
  * - Caches the token in memory and refreshes it REFRESH_MARGIN_SECONDS before expiry.
  *   Concurrent callers share one in-flight request.
  * - Refuses a token that is not a JWT, whose `aud` does not include the Sorted audience, or that is expired.
@@ -113,7 +114,7 @@ export function createServiceTokenClient(options: ServiceTokenClientOptions) {
         Accept: 'application/json',
         Authorization: `Basic ${basic}`,
       },
-      body: new URLSearchParams({ grant_type: 'client_credentials', audience: SORTED_PRODUCT_AUDIENCE }).toString(),
+      body: new URLSearchParams({ grant_type: 'client_credentials', resource: SORTED_PRODUCT_AUDIENCE }).toString(),
     });
     if (response.status !== 200) {
       throw new ServiceTokenError('token_request_failed', response.status);
