@@ -5,16 +5,12 @@ import {
   CENTRAL_LOGIN_COOKIE,
   finishCentralSignIn,
 } from "@/lib/central/sorted-sign-in";
-import { resolveCentralMember } from "@/lib/central/membership";
 
 export const dynamic = "force-dynamic";
 
 /**
- * Completes Titan Central sign-in at the path Central registers for Sorted
- * (`/auth/titan/field/callback`). Returns 404 unless TITAN_SORTED_CENTRAL_ENABLED is "true".
- * The verified subject must have exactly one active company membership, and Central's
- * access check must allow `field` / `session:open` for that company, before the same
- * session cookie as the password login is issued.
+ * Completes Titan Central sign-in. Returns 404 unless TITAN_SORTED_CENTRAL_ENABLED is "true".
+ * On success it issues the same session cookie as the existing login route.
  */
 export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
@@ -23,7 +19,7 @@ export async function GET(request: NextRequest) {
     state: params.get("state"),
     error: params.get("error"),
     pendingCookie: request.cookies.get(CENTRAL_LOGIN_COOKIE)?.value,
-  }, { resolveLocalUser: resolveCentralMember });
+  });
 
   if (result.kind === "disabled") {
     return new NextResponse(null, { status: 404 });

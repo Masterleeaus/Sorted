@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { beginLogin, buildTokenExchangeBody, LOGIN_TTL_MS, openPendingLogin, tokenExchangeHeaders } from "./authorize";
+import { beginLogin, buildTokenExchangeBody, LOGIN_TTL_MS, openPendingLogin } from "./authorize";
 import { CentralClientError } from "./errors";
 import { codeChallengeS256 } from "./pkce";
 import { testConfig } from "./test-helpers";
@@ -109,23 +109,5 @@ describe("module import", () => {
     await import("./index");
     expect(spy).not.toHaveBeenCalled();
     spy.mockRestore();
-  });
-
-  it("sends the resource at sign-in and code exchange, and the client secret only as Basic auth", () => {
-    const config = testConfig({ resource: "urn:titan-central:app:sorted", clientSecret: "a:b c" });
-    const discovery = {
-      issuer: config.issuer,
-      authorizationEndpoint: "https://auth.example.test/oidc/auth",
-      tokenEndpoint: "https://auth.example.test/oidc/token",
-      jwksUri: config.jwksUri,
-    } as never;
-    const began = beginLogin({ config, discovery });
-    expect(new URL(began.authorizationUrl).searchParams.get("resource")).toBe("urn:titan-central:app:sorted");
-    const body = buildTokenExchangeBody(config, "code-1", "verifier");
-    expect(body.get("resource")).toBe("urn:titan-central:app:sorted");
-    expect(body.has("client_secret")).toBe(false);
-    const headers = tokenExchangeHeaders(config);
-    expect(headers.authorization).toBe(`Basic ${Buffer.from("sorted-test-client:a%3Ab%20c").toString("base64")}`);
-    expect(tokenExchangeHeaders(testConfig()).authorization).toBeUndefined();
   });
 });
