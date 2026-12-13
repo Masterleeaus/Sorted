@@ -106,4 +106,9 @@ Recommendation: **keep** both pairs, for the reasons above. The rename in 209 ca
 and applied state is not visible in the repo, so renaming any of these files is not safe. Renumbering stays
 open in #134 only if an owner wants it, with a ledger plan per environment.
 
+`212_central_sign_in_sessions.sql` (PR #141) also took prefix 212 and sorted before
+`212_organisation_memberships_company_id.sql`, so its sign-in lookup read the renamed
+`account_id` column and failed. It is renumbered to `215_central_sign_in_sessions.sql`,
+reads `company_id`, and stays idempotent for any database that already ran the 212 file.
+
 Next free prefix at this date: `216`.
