@@ -19,6 +19,16 @@ export interface SessionPayload {
    */
   titanOrganisationId?: string;
   membershipRevision?: number;
+  /**
+   * Set only for a session opened through Central sign-in (migration 212): the Central session
+   * generation it was issued under. Central's session_revoked event ends it.
+   */
+  centralSessionGeneration?: number;
+}
+
+export interface CreateSessionOptions {
+  /** jose expiry string, for example "12h". Defaults to seven days. */
+  readonly expiresIn?: string;
 }
 
 type UserSessionRow = {
@@ -32,11 +42,11 @@ function getSecret(): Uint8Array {
   return new TextEncoder().encode(getEnv().AUTH_SECRET);
 }
 
-export async function createSession(payload: SessionPayload): Promise<string> {
+export async function createSession(payload: SessionPayload, options: CreateSessionOptions = {}): Promise<string> {
   return new SignJWT({ ...payload })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
-    .setExpirationTime(EXPIRY)
+    .setExpirationTime(options.expiresIn ?? EXPIRY)
     .sign(getSecret());
 }
 
@@ -69,7 +79,11 @@ export async function getSession(): Promise<SessionPayload | null> {
 
   if (verified.titanOrganisationId !== undefined) {
     const membership = await readSessionMembership(verified, verified.titanOrganisationId);
-    if (!membershipIsCurrent(membership, verified.membershipRevision ?? Number.NaN)) return null;
+    if (!membershipIsCurrent(
+      membership,
+      verified.membershipRevision ?? Number.NaN,
+      verified.centralSessionGeneration,
+    )) return null;
   }
 
   return {
@@ -79,18 +93,28 @@ export async function getSession(): Promise<SessionPayload | null> {
     ...(verified.titanOrganisationId !== undefined
       ? { titanOrganisationId: verified.titanOrganisationId, membershipRevision: verified.membershipRevision }
       : {}),
+    ...(verified.centralSessionGeneration !== undefined
+      ? { centralSessionGeneration: verified.centralSessionGeneration }
+      : {}),
   };
 }
 
-export async function setSessionCookie(token: string): Promise<void> {
+export async function setSessionCookie(token: string, maxAgeSeconds: number = 7 * 24 * 60 * 60): Promise<void> {
   const cookieStore = await cookies();
   cookieStore.set(COOKIE_NAME, token, {
     httpOnly: true,
     secure: process.env.SECURE_COOKIES !== "false" && process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
-    maxAge: 7 * 24 * 60 * 60, // 7 days
+    maxAge: maxAgeSeconds, // 7 days unless the caller sets a shorter session
   });
+}
+
+/** Reads the signed session cookie without database checks. Used by sign-out only. */
+export async function readSessionCookieClaims(): Promise<SessionPayload | null> {
+  const cookieStore = await cookies();
+  const token = cookieStore.get(COOKIE_NAME)?.value;
+  return token ? verifySession(token) : null;
 }
 
 export async function clearSessionCookie(): Promise<void> {

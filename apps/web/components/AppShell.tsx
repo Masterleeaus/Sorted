@@ -307,8 +307,11 @@ function LogoutButton() {
   async function handleLogout() {
     setPending(true);
     try {
-      await fetch("/api/v1/auth/logout", { method: "POST" });
-      window.location.href = "/login";
+      const res = await fetch("/api/v1/auth/logout", { method: "POST" });
+      const data = (await res.json().catch(() => null)) as { redirect?: unknown } | null;
+      // A Titan Central session also signs out at Central's login (an https address the server built).
+      const next = typeof data?.redirect === "string" && data.redirect.startsWith("https://") ? data.redirect : "/login";
+      window.location.href = next;
     } catch {
       setPending(false);
     }

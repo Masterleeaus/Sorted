@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 const shellSource = readFileSync(fileURLToPath(new URL("../components/AppShell.tsx", import.meta.url)), "utf8");
 const layoutSource = readFileSync(fileURLToPath(new URL("../app/layout.tsx", import.meta.url)), "utf8");
-const loginSource = readFileSync(fileURLToPath(new URL("../app/(auth)/login/page.tsx", import.meta.url)), "utf8");
+const loginSource = readFileSync(fileURLToPath(new URL("../app/(auth)/login/LoginForm.tsx", import.meta.url)), "utf8");
 const workerSource = readFileSync(fileURLToPath(new URL("../public/sw.js", import.meta.url)), "utf8");
 const actionMenuSource = readFileSync(fileURLToPath(new URL("../components/NewActionMenu.tsx", import.meta.url)), "utf8");
 import manifest from "../app/manifest";

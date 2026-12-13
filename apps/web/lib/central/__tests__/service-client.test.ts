@@ -234,6 +234,18 @@ describe("Central service configuration", () => {
     expect((error as CentralNotConfiguredError).variable).toBe("TITAN_CENTRAL_ORIGIN");
   });
 
+  it("reads the names Central's provisioning tool writes into sorted.env first", () => {
+    const config = readServiceConfig({
+      TITAN_CENTRAL_ORIGIN: "https://central.test.invalid",
+      TITAN_SERVICE_TOKEN_URL: "https://auth.test.invalid/oidc/token",
+      TITAN_SERVICE_CLIENT_ID: "new-id",
+      TITAN_SERVICE_CLIENT_SECRET: "new-secret",
+      TITAN_SERVICE_RESOURCE: PRODUCT_AUD,
+      TITAN_CENTRAL_SERVICE_CLIENT_ID: "old-id",
+    });
+    expect(config).toMatchObject({ tokenEndpoint: "https://auth.test.invalid/oidc/token", clientId: "new-id", audience: PRODUCT_AUD });
+  });
+
   it("reads every value from the environment map supplied", () => {
     const config = readServiceConfig({
       TITAN_CENTRAL_ORIGIN: "https://central.test.invalid",

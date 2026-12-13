@@ -9,7 +9,8 @@
 import { decryptJson, encryptJson } from "@/lib/crypto";
 
 export const LOGIN_STATE_COOKIE = "fsm_titan_login";
-export const LOGIN_STATE_PATH = "/auth/titan";
+/** Sent only to /auth/titan/field/start and /auth/titan/field/callback. */
+export const LOGIN_STATE_PATH = "/auth/titan/field";
 export const LOGIN_STATE_MAX_AGE_SECONDS = 600;
 
 interface LoginTransaction {
@@ -18,6 +19,11 @@ interface LoginTransaction {
   readonly verifier: string;
   /** Issued-at, seconds since epoch. */
   readonly iat: number;
+  /**
+   * The company chosen on Central's list, verified on the start route
+   * (company-handback.ts). For this sign-in only; the callback checks it again.
+   */
+  readonly company?: { readonly sub: string; readonly organisationId: string };
 }
 
 export class LoginStateError extends Error {
@@ -45,7 +51,11 @@ export function openLoginTransaction(sealed: string | undefined, now: number): L
   if (
     typeof tx !== "object" || tx === null ||
     typeof tx.state !== "string" || typeof tx.nonce !== "string" ||
-    typeof tx.verifier !== "string" || typeof tx.iat !== "number"
+    typeof tx.verifier !== "string" || typeof tx.iat !== "number" ||
+    (tx.company !== undefined && (
+      typeof tx.company !== "object" || tx.company === null ||
+      typeof tx.company.sub !== "string" || typeof tx.company.organisationId !== "string"
+    ))
   ) {
     throw new LoginStateError("invalid_login_state", "login transaction is malformed");
   }

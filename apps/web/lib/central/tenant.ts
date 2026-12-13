@@ -78,12 +78,19 @@ export async function resolveSessionTenant(args: {
 /**
  * Whether a session that was issued for `expectedRevision` still matches the
  * stored membership. A revoked, suspended, missing or changed membership fails.
+ *
+ * A session opened through Central sign-in also carries the Central session
+ * generation it was issued under (migration 212). Central's `session_revoked`
+ * event moves the stored generation on, which ends that session.
  */
 export function membershipIsCurrent(
-  stored: { readonly state: string; readonly revision: number } | null,
+  stored: { readonly state: string; readonly revision: number; readonly centralSessionGeneration?: number } | null,
   expectedRevision: number,
+  expectedGeneration?: number,
 ): boolean {
-  return stored !== null && stored.state === "active" && stored.revision === expectedRevision;
+  if (stored === null || stored.state !== "active" || stored.revision !== expectedRevision) return false;
+  if (expectedGeneration === undefined) return true;
+  return Number.isSafeInteger(expectedGeneration) && stored.centralSessionGeneration === expectedGeneration;
 }
 
 /** Defence check for a row read under a session: refuses any row from another tenant. */

@@ -32,7 +32,8 @@ describe("service token provider (client credentials)", () => {
     const tokenCall = calls.find((x) => x.url === DISCOVERY.token_endpoint);
     const body = new URLSearchParams(String(tokenCall?.init?.body));
     expect(body.get("grant_type")).toBe("client_credentials");
-    expect(body.get("audience")).toBe("urn:test:product:sorted");
+    expect(body.get("resource")).toBe("urn:test:product:sorted");
+    expect(body.has("audience")).toBe(false);
     expect(body.has("client_secret")).toBe(false);
   });
 

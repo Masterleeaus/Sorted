@@ -52,7 +52,8 @@ describe('service token client', () => {
     expect(call.init?.redirect).toBe('error');
     const body = new URLSearchParams(String(call.init?.body));
     expect(body.get('grant_type')).toBe('client_credentials');
-    expect(body.get('audience')).toBe('urn:titan-central:product:sorted');
+    expect(body.get('resource')).toBe('urn:titan-central:product:sorted');
+    expect(body.has('audience')).toBe(false);
     expect(body.has('client_secret')).toBe(false);
     expect((call.init?.headers as Record<string, string>).Authorization).toBe(
       `Basic ${Buffer.from(`stub-client-id:${SECRET}`).toString('base64')}`,

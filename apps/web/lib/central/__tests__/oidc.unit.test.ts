@@ -86,6 +86,17 @@ describe("discovery", () => {
     await expect(fetchDiscovery(ORIGIN, fn)).rejects.toMatchObject({ code: "bad_discovery" });
   });
 
+  it("reads Logto's document under the configured issuer and requires the same issuer", async () => {
+    const { fn, calls } = fakeFetch(() => jsonResponse({ ...DISCOVERY, end_session_endpoint: `${ORIGIN}/oidc/session/end` }));
+    await expect(fetchDiscovery(ORIGIN, fn, { expectedIssuer: DISCOVERY.issuer })).resolves.toMatchObject({
+      issuer: DISCOVERY.issuer,
+      end_session_endpoint: `${ORIGIN}/oidc/session/end`,
+    });
+    expect(calls[0]?.url).toBe(`${DISCOVERY.issuer}/.well-known/openid-configuration`);
+    const other = fakeFetch(() => jsonResponse({ ...DISCOVERY, issuer: `${ORIGIN}/other` }));
+    await expect(fetchDiscovery(ORIGIN, other.fn, { expectedIssuer: DISCOVERY.issuer })).rejects.toMatchObject({ code: "bad_discovery" });
+  });
+
   it("refuses a non-https endpoint", async () => {
     const { fn } = fakeFetch(() => jsonResponse({ ...DISCOVERY, jwks_uri: "http://central.test/jwks" }));
     await expect(fetchDiscovery(ORIGIN, fn)).rejects.toMatchObject({ code: "bad_discovery" });
@@ -104,6 +115,14 @@ describe("token exchange", () => {
     expect(body.get("grant_type")).toBe("authorization_code");
     expect(body.get("code_verifier")).toBe("ver-1");
     expect(body.get("redirect_uri")).toBe(OIDC_CONFIG.redirectUri);
+  });
+
+  it("sends the resource indicator on the token request only when asked", async () => {
+    const { fn, calls } = fakeFetch(() => jsonResponse({ id_token: "h.p.s", access_token: "at" }));
+    await exchangeAuthorizationCode({ discovery: DISCOVERY, config: OIDC_CONFIG, code: "c", verifier: "v", fetch: fn });
+    await exchangeAuthorizationCode({ discovery: DISCOVERY, config: OIDC_CONFIG, code: "c", verifier: "v", fetch: fn, includeResource: true });
+    expect(new URLSearchParams(String(calls[0]?.init?.body)).has("resource")).toBe(false);
+    expect(new URLSearchParams(String(calls[1]?.init?.body)).get("resource")).toBe(OIDC_CONFIG.audience);
   });
 
   it("does not echo the token endpoint body in its error", async () => {
