@@ -12,6 +12,7 @@
  * Neither value is logged, and error messages never echo a key, a claim value or the environment.
  */
 import { createPrivateKey, randomBytes, sign as signBytes, type KeyObject } from 'node:crypto';
+import type { LinkNonceStore } from './link-nonce-store';
 
 export const SORTED_PRODUCT_ID = 'sorted' as const;
 export const LINK_ASSERTION_AUDIENCE = 'titan-central' as const;
@@ -61,7 +62,7 @@ export interface LinkSigningKey {
 }
 
 export class LinkSigningError extends Error {
-  constructor(readonly code: 'config_missing' | 'config_invalid' | 'input_invalid') {
+  constructor(readonly code: 'config_missing' | 'config_invalid' | 'input_invalid' | 'forbidden_claim' | 'nonce_reused') {
     super(`link assertion signing failed: ${code}`);
     this.name = 'LinkSigningError';
   }
@@ -153,4 +154,77 @@ export function signLinkAssertion(
   const signingInput = `${b64urlJson(header)}.${b64urlJson(claims)}`;
   const signature = signBytes(null, Buffer.from(signingInput, 'ascii'), key.privateKey).toString('base64url');
   return { token: `${signingInput}.${signature}`, kid: key.kid, nonce, issuedAt: iat, expiresAt: exp };
+}
+
+/** Claim names Central refuses (LINKING.md). Sorted never places these in an assertion. */
+export const FORBIDDEN_LINK_CLAIMS = [
+  'email',
+  'email_verified',
+  'name',
+  'given_name',
+  'family_name',
+  'display_name',
+  'displayName',
+  'preferred_username',
+  'username',
+  'nickname',
+  'phone_number',
+] as const;
+
+const LINK_INPUT_KEYS = ['sub', 'org', 'lu', 'la'] as const;
+
+/** Options for the signer that also reserves each nonce, so Sorted never issues one twice. */
+export interface LinkSigningWithNonceStoreOptions {
+  /** Must be `sorted`. */
+  issuer: string;
+  /** Must be `titan-central`. */
+  audience: string;
+  keyId: string;
+  privateKey: KeyObject;
+  nonceStore: LinkNonceStore;
+  /** Integer 1 to 300. Default 120. */
+  lifetimeSeconds?: number;
+  /** Clock in whole seconds. Injected for tests. */
+  now?: () => number;
+  /** Nonce source. Injected for tests only. */
+  nonceFactory?: () => string;
+}
+
+/**
+ * Signs a link assertion and reserves its nonce first (LINKING.md, issue #37). Refuses any claim
+ * outside sub, org, lu and la, naming forbidden identity claims with code `forbidden_claim`, and
+ * refuses a nonce the store has already seen with code `nonce_reused`. The store must be durable
+ * and shared by every process in production.
+ */
+export async function signLinkAssertionWithNonceStore(
+  input: Readonly<Record<string, unknown>>,
+  options: LinkSigningWithNonceStoreOptions,
+): Promise<{ token: string; nonce: string; iat: number; exp: number }> {
+  for (const key of Object.keys(input)) {
+    if ((FORBIDDEN_LINK_CLAIMS as readonly string[]).includes(key)) throw new LinkSigningError('forbidden_claim');
+    if (!(LINK_INPUT_KEYS as readonly string[]).includes(key)) throw new LinkSigningError('input_invalid');
+  }
+  if (options.issuer !== SORTED_PRODUCT_ID || options.audience !== LINK_ASSERTION_AUDIENCE) {
+    throw new LinkSigningError('config_invalid');
+  }
+  const identity: LinkAssertionInput = {
+    sub: checkIdentifier(input.sub),
+    org: checkIdentifier(input.org),
+    lu: checkIdentifier(input.lu),
+    la: checkIdentifier(input.la),
+  };
+  const ttl = options.lifetimeSeconds ?? LINK_ASSERTION_DEFAULT_LIFETIME_SECONDS;
+  if (!Number.isSafeInteger(ttl) || ttl < 1 || ttl > LINK_ASSERTION_MAX_LIFETIME_SECONDS) throw new LinkSigningError('input_invalid');
+  const iat = options.now ? options.now() : Math.floor(Date.now() / 1000);
+  if (!Number.isSafeInteger(iat)) throw new LinkSigningError('input_invalid');
+  const nonce = options.nonceFactory ? options.nonceFactory() : randomBytes(NONCE_BYTES).toString('base64url');
+  if (!NONCE.test(nonce)) throw new LinkSigningError('input_invalid');
+  if (!(await options.nonceStore.reserve(nonce, iat + ttl))) throw new LinkSigningError('nonce_reused');
+
+  const signed = signLinkAssertion(
+    { kid: options.keyId, privateKey: options.privateKey },
+    identity,
+    { ttlSeconds: ttl, nowMs: iat * 1000, nonce },
+  );
+  return { token: signed.token, nonce: signed.nonce, iat: signed.issuedAt, exp: signed.expiresAt };
 }
