@@ -62,6 +62,8 @@ Use `--root <dir>` to point it at a copy, for example a fixture in a scratch fol
 
 - The four interface-runtime copies (`business-context.ts`, `live-context.ts` and their two tests) were changed on purpose (`account_id` to `company_id`, commit 1e20f4d). They are recorded as `imported-modified` with `integratedSha256`. Chosen over regenerating the entries because the donor file stays as evidence.
 - `pnpm check:titan-manifest` is now a gate step in `scripts/gate.sh` (Phase 1). Checksum drift fails the gate. Unexpected duplicates and bundle warnings stay non-blocking.
+- 2026-12-13: `workforce-organizational-graph.json` was changed on purpose to add the eight phone voice workers (issue #92). It is recorded as `imported-modified` with `integratedSha256`. `statusCounts` were recounted from the entries (one older `imported-modified` entry, `role-secondary-surfaces.tsx`, had not been counted).
+- 2026-12-13: the check also runs in the CI lint job, so drift fails pull requests, not only the local gate.
 
 ## Open for the owner
 
