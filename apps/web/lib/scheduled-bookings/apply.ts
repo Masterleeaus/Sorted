@@ -36,7 +36,13 @@ export type ApplyInput = {
   payload: ScheduledBookingPayload;
 };
 
-const CANCELLABLE_JOB_STATUSES = ["draft", "quoted", "scheduled"];
+/**
+ * A booking job starts as scheduled, because a confirmed booking has a set time. The job
+ * workflow (db/migrations/004_workflow_invariants.sql) only allows scheduled and in_progress
+ * to become cancelled. A Scheduled cancellation only cancels a job that has not started;
+ * once work is in progress the link records the cancellation and a person decides.
+ */
+const CANCELLABLE_JOB_STATUSES = ["scheduled"];
 
 export async function applyScheduledBookingEvent(
   client: PoolClient,
@@ -71,9 +77,10 @@ export async function applyScheduledBookingEvent(
     return { outcome: "stale", jobId: link.job_id };
   }
 
-  if (eventType === "booking.created") {
+  if (eventType === "booking_created") {
     if (link) {
       await upsertLink(client, tenantId, payload, link.job_id, "scheduled");
+      await syncJobTimes(client, tenantId, link.job_id, payload);
       return { outcome: "updated", jobId: link.job_id };
     }
     const clientId = await resolveClient(client, tenantId, payload.customerRef);
@@ -93,16 +100,17 @@ export async function applyScheduledBookingEvent(
 
   if (!link) return { outcome: "no_linked_job", jobId: null };
 
-  if (eventType === "booking.rescheduled") {
+  if (eventType === "booking_rescheduled") {
     await upsertLink(client, tenantId, payload, link.job_id, "rescheduled");
+    await syncJobTimes(client, tenantId, link.job_id, payload);
     return { outcome: "rescheduled", jobId: link.job_id };
   }
 
-  // booking.cancelled
+  // booking_cancelled
   await upsertLink(client, tenantId, payload, link.job_id, "cancelled");
   const cancelled = await client.query(
     `UPDATE jobs SET status = 'cancelled', updated_at = now()
-     WHERE account_id = $1 AND id = $2 AND status = ANY($3::text[])`,
+     WHERE company_id = $1 AND id = $2 AND status = ANY($3::text[])`,
     [tenantId, link.job_id, CANCELLABLE_JOB_STATUSES],
   );
   return {
@@ -129,12 +137,26 @@ async function insertJob(
   payload: ScheduledBookingPayload,
 ): Promise<string> {
   const { rows } = await client.query<{ id: string }>(
-    `INSERT INTO jobs (account_id, client_id, title, description, job_type, status, created_by)
-     VALUES ($1, $2, $3, NULL, 'custom', 'draft', $4)
+    `INSERT INTO jobs (company_id, client_id, title, description, job_type, status, created_by, scheduled_start, scheduled_end)
+     VALUES ($1, $2, $3, NULL, 'custom', 'scheduled', $4, $5, $6)
      RETURNING id`,
-    [tenantId, clientId, `Scheduled: ${payload.serviceId}`, actorUserId],
+    [tenantId, clientId, `Scheduled: ${payload.serviceId}`, actorUserId, payload.startAt, payload.endAt],
   );
   return rows[0].id;
+}
+
+/** Moves the job's times with the booking while the job is still only scheduled. */
+async function syncJobTimes(
+  client: PoolClient,
+  tenantId: string,
+  jobId: string,
+  payload: ScheduledBookingPayload,
+): Promise<void> {
+  await client.query(
+    `UPDATE jobs SET scheduled_start = $3, scheduled_end = $4
+     WHERE company_id = $1 AND id = $2 AND status = 'scheduled'`,
+    [tenantId, jobId, payload.startAt, payload.endAt],
+  );
 }
 
 async function upsertLink(

@@ -44,7 +44,7 @@ function envelope(overrides: Record<string, unknown> = {}, key = "idem-1") {
     eventId: "66666666-6666-4666-8666-666666666666",
     organisationId: TENANT,
     sourceProduct: "scheduled",
-    eventType: "booking.created",
+    eventType: "booking_created",
     schemaVersion: 1,
     correlationId: "corr-1",
     idempotencyKey: key,
@@ -82,7 +82,7 @@ function fakeTenant() {
       }
       if (sql.includes("INSERT INTO jobs")) {
         const id = JOB;
-        jobs.set(id, "draft");
+        jobs.set(id, "scheduled");
         writes.push("jobs.insert");
         return { rows: [{ id }], rowCount: 1 };
       }
@@ -93,6 +93,10 @@ function fakeTenant() {
           last_occurred_at: new Date(String(params[9])),
         });
         writes.push("links.upsert");
+        return { rows: [], rowCount: 1 };
+      }
+      if (sql.includes("UPDATE jobs SET scheduled_start")) {
+        writes.push("jobs.times");
         return { rows: [], rowCount: 1 };
       }
       if (sql.includes("UPDATE jobs")) {
@@ -179,7 +183,7 @@ describe("handleScheduledBookingEvent", () => {
     expect(tenant.runInTenant).not.toHaveBeenCalled();
   });
 
-  it("creates a job for a valid booking.created and records the receipt", async () => {
+  it("creates a job for a valid booking_created and records the receipt", async () => {
     const result = await handleScheduledBookingEvent({
       rawBody: post(envelope()),
       config,
@@ -187,7 +191,7 @@ describe("handleScheduledBookingEvent", () => {
     });
     expect(result).toEqual({ status: 200, body: { data: { outcome: "created" } } });
     expect(tenant.tenantsSeen).toEqual([TENANT]);
-    expect(tenant.jobs.get(JOB)).toBe("draft");
+    expect(tenant.jobs.get(JOB)).toBe("scheduled");
     expect(tenant.links.get("bk_1001")?.job_id).toBe(JOB);
   });
 
@@ -200,11 +204,11 @@ describe("handleScheduledBookingEvent", () => {
     expect(tenant.writes.length).toBe(writesAfterFirst);
   });
 
-  it("cancels the linked job on booking.cancelled", async () => {
+  it("cancels the linked job on booking_cancelled", async () => {
     await handleScheduledBookingEvent({ rawBody: post(envelope({}, "k-c")), config, runInTenant: tenant.runInTenant });
     const cancel = envelope(
       {
-        eventType: "booking.cancelled",
+        eventType: "booking_cancelled",
         idempotencyKey: "k-x",
         occurredAt: "2026-11-15T02:00:00.000Z",
         payload: payload({ status: "cancelled", occurredAt: "2026-11-15T02:00:00.000Z" }),
@@ -215,6 +219,32 @@ describe("handleScheduledBookingEvent", () => {
     expect(result.body).toEqual({ data: { outcome: "cancelled" } });
     expect(tenant.writes).toContain("jobs.cancel");
   });
+
+  // Issue #128: the receiver accepts exactly the names Scheduled emits and Central's registry allows.
+  it.each(["booking_created", "booking_rescheduled", "booking_cancelled"])(
+    "accepts the wire event name %s",
+    async (eventType) => {
+      const result = await handleScheduledBookingEvent({
+        rawBody: post(envelope({ eventType }, `k-${eventType}`)),
+        config,
+        runInTenant: tenant.runInTenant,
+      });
+      expect(result.status).toBe(200);
+    },
+  );
+
+  it.each(["booking.created", "booking.cancelled", "booking.rescheduled", "session_revoked"])(
+    "refuses %s as not a booking wire name",
+    async (eventType) => {
+      const result = await handleScheduledBookingEvent({
+        rawBody: post(envelope({ eventType }, `k-${eventType}`)),
+        config,
+        runInTenant: tenant.runInTenant,
+      });
+      expect(result.status).toBe(422);
+      expect(result.body).toMatchObject({ error: { code: "unknown_event_type" } });
+    },
+  );
 
   it("refuses an unmapped customer reference with a retryable 409 and no receipt", async () => {
     const unmapped = envelope({ payload: payload({ customerRef: "cus_unknown" }) }, "k-unmapped");
