@@ -21,6 +21,7 @@
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { Client } from "pg";
+import { testClientIp } from "../../../test/client-ip";
 
 // HTTP integration: requires both a running DB and a running web server.
 const RUN_INTEGRATION =
@@ -80,9 +81,9 @@ describe.skipIf(!RUN_INTEGRATION)("Estimates API integration", () => {
       return cookie;
     }
 
-    adminCookie = await login("admin@test.com", "it-estimates-admin");
-    ownerCookie = await login("owner@test.com", "it-estimates-owner");
-    techCookie = await login("tech@test.com", "it-estimates-tech");
+    adminCookie = await login("admin@test.com", testClientIp());
+    ownerCookie = await login("owner@test.com", testClientIp());
+    techCookie = await login("tech@test.com", testClientIp());
 
     const clientRes = await apiRequest("POST", "/api/v1/clients", adminCookie, {
       name: "Test Client for Estimates",

@@ -72,7 +72,8 @@ interface NavSection {
   items: NavItem[];
 }
 
-const NAV_COMMAND: NavItem = { href: "/app/activity", label: "Activity", Icon: IconDashboard };
+const NAV_COMMAND: NavItem = { href: "/app", label: "Command", Icon: IconDashboard };
+const NAV_ACTIVITY: NavItem = { href: "/app/activity", label: "Activity", Icon: IconDayReview };
 const NAV_MAP: NavItem = { href: "/app/map", label: "Map", Icon: IconField };
 const NAV_CONSOLE: NavItem = { href: "/app/console", label: "Console", Icon: IconSettings };
 const NAV_TODAY: NavItem = { href: "/app/my-work", label: "Today", Icon: IconMyDay };
@@ -99,13 +100,11 @@ function fieldSections(role: Role): NavSection[] {
   }
 
   return [
-    { label: "Command", items: [NAV_COMMAND, NAV_MAP, NAV_JOBS, NAV_WORKFORCE, NAV_ANALYTICS, NAV_CONSOLE] },
+    { label: "Command", items: [NAV_COMMAND, NAV_ACTIVITY, NAV_MAP, NAV_JOBS, NAV_WORKFORCE, NAV_ANALYTICS, NAV_CONSOLE] },
     { label: "My work", items: [NAV_TODAY, NAV_DAY_REVIEW] },
     { label: "Operations", items: [NAV_WORK_ORDERS, NAV_VISITS, NAV_SCHEDULE, NAV_TRACKING, NAV_SITES] },
-    
     { label: "Quality & Standards", items: [NAV_STANDARDS] },
     { label: "Assets & Supply", items: [NAV_MATERIALS, NAV_ASSETS] },
-    
     { label: "", items: [NAV_SETTINGS] },
   ];
 }
@@ -169,7 +168,7 @@ export function AppShell({ role, userName, reviewPending, children }: AppShellPr
 
   const avatarLetter = userName ? userName[0].toUpperCase() : role[0].toUpperCase();
   const displayName = userName || "Account";
-  const homeHref = role === "tech" ? "/app/my-work" : "/app/activity";
+  const homeHref = role === "tech" ? "/app/my-work" : "/app";
   const currentItem = sections.flatMap((section) => section.items).find((item) => isNavActive(pathname, item.href, item.activePrefixes));
   const currentLabel = currentItem?.label ?? "Field";
 

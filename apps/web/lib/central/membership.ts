@@ -1,5 +1,5 @@
 /**
- * Database access for Central organisation memberships (migration 209).
+ * Database access for Central organisation memberships (migrations 210 and 212).
  *
  * The login-time lookup goes through the SECURITY DEFINER resolver, because no
  * account context exists before a session is scoped. Every other read is made
@@ -11,7 +11,7 @@ import type { SessionPayload } from "@/lib/auth/session";
 import type { MembershipRecord } from "./tenant";
 
 type ResolverRow = {
-  account_id: string;
+  company_id: string;
   user_id: string;
   role: string;
   state: string;
@@ -25,13 +25,13 @@ async function lookupOrganisationMembership(
   organisationId: string,
 ): Promise<MembershipRecord | null> {
   const row = await queryOne<ResolverRow>(
-    `SELECT account_id, user_id, role, state, revision
+    `SELECT company_id, user_id, role, state, revision
        FROM resolve_organisation_membership($1, $2)`,
     [subject, organisationId],
   );
   if (!row) return null;
   return {
-    accountId: row.account_id,
+    accountId: row.company_id,
     userId: row.user_id,
     role: row.role,
     state: row.state,
@@ -48,7 +48,7 @@ export async function readSessionMembership(
     session,
     `SELECT state, revision
        FROM organisation_memberships
-      WHERE account_id = $1 AND user_id = $2 AND titan_organisation_id = $3`,
+      WHERE company_id = $1 AND user_id = $2 AND titan_organisation_id = $3`,
     [session.accountId, session.userId, organisationId],
   );
   return row ? { state: row.state, revision: Number(row.revision) } : null;

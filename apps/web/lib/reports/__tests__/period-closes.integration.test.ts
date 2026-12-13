@@ -19,6 +19,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { testClientIp } from "../../../test/client-ip";
 
 const RUN_INTEGRATION =
   !!process.env.TEST_DATABASE_URL && !!process.env.TEST_BASE_URL;
@@ -51,17 +52,17 @@ describe.skipIf(!RUN_INTEGRATION)("Period Closes API integration", () => {
     const [ownerRes, adminRes, techRes] = await Promise.all([
       fetch(`${BASE_URL}/api/v1/auth/login`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-forwarded-for": "it-reports-__tests__-period-closes-integration-test-ts" },
+        headers: { "Content-Type": "application/json", "x-forwarded-for": testClientIp() },
         body: JSON.stringify({ email: "owner@test.com", password: "password" }),
       }),
       fetch(`${BASE_URL}/api/v1/auth/login`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-forwarded-for": "it-reports-__tests__-period-closes-integration-test-ts" },
+        headers: { "Content-Type": "application/json", "x-forwarded-for": testClientIp() },
         body: JSON.stringify({ email: "admin@test.com", password: "password" }),
       }),
       fetch(`${BASE_URL}/api/v1/auth/login`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-forwarded-for": "it-reports-__tests__-period-closes-integration-test-ts" },
+        headers: { "Content-Type": "application/json", "x-forwarded-for": testClientIp() },
         body: JSON.stringify({ email: "tech@test.com", password: "password" }),
       }),
     ]);

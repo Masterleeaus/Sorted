@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client } from "pg";
+import { testClientIp } from "../../../test/client-ip";
 
 // TASK-162: Job Reports — publish rules, public page, photo scoping, withdraw.
 const RUN = Boolean(process.env.TEST_DATABASE_URL && process.env.TEST_BASE_URL);
@@ -41,7 +42,7 @@ describe.skipIf(!RUN)("job reports", () => {
   beforeAll(async () => {
     const login = await fetch(`${BASE_URL}/api/v1/auth/login`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-forwarded-for": `it-reports-${randomUUID()}` },
+      headers: { "Content-Type": "application/json", "x-forwarded-for": testClientIp() },
       body: JSON.stringify({ email: "admin@test.com", password: "password" }),
     });
     adminCookie = (login.headers.get("set-cookie") ?? "").split(";")[0];
@@ -151,12 +152,12 @@ describe.skipIf(!RUN)("job reports", () => {
     expect(await views()).toBe(start);
 
     // Bots and staff are ignored even if they post the beacon.
-    expect((await beacon({ "User-Agent": "Slackbot-LinkExpanding 1.0", "x-forwarded-for": `bot-${randomUUID()}` })).status).toBe(204);
-    await beacon({ "User-Agent": IPHONE, Cookie: adminCookie, "x-forwarded-for": `staff-${randomUUID()}` });
+    expect((await beacon({ "User-Agent": "Slackbot-LinkExpanding 1.0", "x-forwarded-for": testClientIp() })).status).toBe(204);
+    await beacon({ "User-Agent": IPHONE, Cookie: adminCookie, "x-forwarded-for": testClientIp() });
     expect(await views()).toBe(start);
 
     // A real phone counts once; reloading from the same device doesn't count again.
-    const phone = { "User-Agent": IPHONE, "x-forwarded-for": `phone-${randomUUID()}` };
+    const phone = { "User-Agent": IPHONE, "x-forwarded-for": testClientIp() };
     await beacon(phone);
     await beacon(phone);
     expect(await views()).toBe(start + 1);

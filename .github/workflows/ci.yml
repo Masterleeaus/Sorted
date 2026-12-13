@@ -218,6 +218,10 @@ jobs:
         run: pnpm test:unit
 
       - name: Run database and HTTP integration tests
+        env:
+          # The HTTP tests send a unique valid X-Forwarded-For per simulated
+          # client. Trust one proxy hop so rate-limit and view keys separate.
+          TRUSTED_PROXY_COUNT: "1"
         run: |
           pnpm --filter @ai-fsm/web dev > /tmp/integration-server.log 2>&1 &
           server_pid=$!
@@ -236,7 +240,8 @@ jobs:
   e2e-smoke:
     name: e2e-smoke
     needs: [build, test]
-    runs-on: ubuntu-latest
+    # Playwright has no Chromium build for ubuntu-latest (26.04) yet.
+    runs-on: ubuntu-24.04
     env:
       DATABASE_URL: postgresql://test@localhost:5432/aifsm_test
       AUTH_SECRET: ci-e2e-test-secret-not-used-in-production!!

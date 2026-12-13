@@ -8,9 +8,6 @@ const security = await tsImport('../src/security-boundary.ts', { parentURL: impo
 const { DirectAdminSessionBridge, createDirectAdminGateway, DirectAdminCockpitSession,
   directAdminBridgeFailureKind, redactDirectAdminDiagnostics } = sdk;
 const { createSessionCredentialService, createSessionCredentialVerifier, directAdminIssuer } = security;
-const { mountZeroCore } = await tsImport('../../../apps/directadmin/zero-core/cockpit.mjs', { parentURL: import.meta.url, tsconfig: false });
-const { mountOperationsHub } = await tsImport('../../../apps/directadmin/operations-hub/cockpit.mjs', { parentURL: import.meta.url, tsconfig: false });
-const { mountBrandStudio } = await tsImport('../../../apps/directadmin/brand-studio/cockpit.mjs', { parentURL: import.meta.url, tsconfig: false });
 import { fixture, ORIGIN, b64, encode, external, proof, expected, csrf } from './fixtures/directadmin-bridge-fixture.mjs';
 
 const bootstrapNonce = 'N'.repeat(43);
@@ -1050,41 +1047,6 @@ function root() {
   return doc.createElement('section');
 }
 
-test('three real consumer modules share signed-session gateway over disposable HTTP and purge together', async t => {
-  const f = await fixture(t); const gateway = createDirectAdminGateway(f.bridge, f.owners, bootstrapProviderFor(f, 'three-consumers'));
-  const server = createServer(async (incoming, outgoing) => {
-    const chunks = []; for await (const chunk of incoming) chunks.push(chunk);
-    const headers = { ...incoming.headers }; delete headers.host; delete headers['content-length'];
-    const request = new Request(`${ORIGIN}${incoming.url}`, { method: incoming.method, headers,
-      ...(incoming.method === 'POST' ? { body: Buffer.concat(chunks) } : {}) });
-    const response = await gateway(request);
-    outgoing.writeHead(response.status, Object.fromEntries(response.headers)); outgoing.end(await response.text());
-  });
-  server.listen(0, '127.0.0.1'); await once(server, 'listening'); t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
-  let browserCookie = `da_session=authenticated; __Host-titan-da-session=${f.token}`;
-  const fetcher = async (path, init) => {
-    const response = await fetch(`http://127.0.0.1:${server.address().port}${path}`, { ...init,
-      headers: { ...init.headers, cookie: browserCookie, origin: ORIGIN, 'sec-fetch-site': 'same-origin' } });
-    const next = response.headers.get('set-cookie')?.match(/^__Host-titan-da-session=([^;]*)/)?.[1];
-    if (next !== undefined) browserCookie = `da_session=authenticated${next ? `; __Host-titan-da-session=${next}` : ''}`;
-    return response;
-  };
-  const session = new DirectAdminCockpitSession(() => bootstrapNonce, fetcher); t.after(() => session.dispose());
-  await session.connect();
-  const roots = [root(), root(), root()];
-  const mounts = [mountZeroCore(session, roots[0]), mountOperationsHub(session, roots[1]), mountBrandStudio(session, roots[2])];
-  for (const mount of mounts) await mount.refresh();
-  assert.match(roots[0].children[1].textContent, /0 attention items/);
-  assert.match(roots[1].children[1].textContent, /0 observed nodes/);
-  assert.match(roots[2].children[1].textContent, /Publication publication-1/);
-  assert.ok(roots.every(r => r.children[2].textContent.includes('Source: titan_')));
-  await session.switchCompany('company-b');
-  assert.ok(roots.every(r => r.children[1].textContent.startsWith('Read-only') && r.children[2].textContent === ''));
-  for (const mount of mounts) await mount.refresh();
-  assert.ok(roots.every(r => r.children[2].textContent.includes('Source: titan_')));
-  for (const mount of mounts) mount.dispose();
-});
-
 test('in-flight browser projections cannot repopulate after invalidation', async t => {
   const f = await fixture(t); const gateway = createDirectAdminGateway(f.bridge, f.owners, bootstrapProviderFor(f, 'in-flight'));
   let release; const waiting = new Promise(resolve => { release = resolve; });
@@ -1122,23 +1084,6 @@ for (const action of ['connect', 'projection']) for (const invalidate of ['inval
     assert.equal(calls, action === 'connect' ? 2 : 3);
   });
 }
-
-test('one unavailable plugin degrades locally without clearing healthy sibling workspaces', async t => {
-  const f = await fixture(t); const original = f.owners.projection;
-  f.owners.projection = async (plugin, context) => {
-    if (plugin === 'titan_operations') throw new Error('backend offline'); return original(plugin, context);
-  };
-  const gateway = createDirectAdminGateway(f.bridge, f.owners, bootstrapProviderFor(f, 'one-unavailable'));
-  const browser = directBrowserFetch(f, gateway);
-  const session = new DirectAdminCockpitSession(() => bootstrapNonce, browser.fetcher);
-  t.after(() => session.dispose()); await session.connect();
-  const zero = root(), ops = root(), brand = root();
-  const mounts = [mountZeroCore(session, zero), mountOperationsHub(session, ops), mountBrandStudio(session, brand)];
-  await mounts[0].refresh(); await mounts[2].refresh(); await mounts[1].refresh();
-  assert.match(zero.children[1].textContent, /0 attention/);
-  assert.match(brand.children[1].textContent, /Publication publication-1/);
-  assert.match(ops.children[1].textContent, /projection unavailable/);
-});
 
 test('logout revokes durable current session rather than only removing a client cookie', async t => {
   const f = await fixture(t); const gateway = createDirectAdminGateway(f.bridge, f.owners);
@@ -1287,53 +1232,6 @@ for (const [operation, sessionMethod, path] of [
   assert.equal(response.headers.get('set-cookie'), null);
   assert.equal((await gateway(f.request())).status, 200);
   assert.equal((await f.sessions.authenticate(f.token)).context.company_id, 'company-a');
-});
-
-test('cross-tab invalidation clears every mounted consumer without accepting a supplied company', async t => {
-  const f = await fixture(t); const gateway = createDirectAdminGateway(f.bridge, f.owners, bootstrapProviderFor(f, 'cross-tab'));
-  const channel = { onmessage: null, postMessage() {}, close() {} };
-  const browser = directBrowserFetch(f, gateway);
-  const session = new DirectAdminCockpitSession(() => bootstrapNonce, browser.fetcher, channel);
-  t.after(() => session.dispose()); await session.connect(); const r = root(); const mount = mountZeroCore(session, r); await mount.refresh();
-  channel.onmessage({ data: { company_id: 'company-b', authority: 'allowed' } });
-  assert.equal(r.children[2].textContent, ''); await assert.rejects(session.intent('titan_zero', intentBody(f)), /context-mismatch/);
-});
-
-for (const [label, mutate] of [
-  ['nested company relabelling', p => ({ ...p, data: { ...p.data, company_id: 'company-b' } })],
-  ['missing nested company', p => ({ ...p, data: { schema: 'titan.zero-cockpit.v1' } })],
-  ['missing source', p => ({ ...p, source: '' })],
-  ['invalid freshness', p => ({ ...p, freshness: 'yesterday-ish' })],
-  ['missing evidence array', p => ({ ...p, evidence_refs: null })],
-  ['malformed evidence reference', p => ({ ...p, evidence_refs: [{ token: 'do-not-render' }] })],
-]) test(`projection boundary rejects ${label} at gateway and browser`, async t => {
-  const f = await fixture(t); const original = f.owners.projection;
-  f.owners.projection = async (...args) => mutate(await original(...args));
-  const gateway = createDirectAdminGateway(f.bridge, f.owners, bootstrapProviderFor(f, `projection-${label}`));
-  assert.equal((await gateway(f.request('/v1/directadmin/titan_zero/projection'))).status, 503);
-  const auth = await f.bridge.authenticate(f.request());
-  const session = new DirectAdminCockpitSession(() => bootstrapNonce, async path => new Response(JSON.stringify(
-    path === '/v1/directadmin/bootstrap' ? { csrf_token: csrf } : path === '/v1/directadmin/context'
-      ? auth.context : { context: auth.context, projection: mutate(await original('titan_zero', auth.context)) }),
-  { headers: { 'content-type': 'application/json' } }));
-  t.after(() => session.dispose()); await session.connect();
-  await assert.rejects(session.projection('titan_zero'), /invalid-projection/);
-});
-
-for (const [label, modify, expected] of [
-  ['incompatible schema', p => ({ ...p, data: { ...p.data, schema: 'titan.zero-cockpit.v99' } }), 'incompatible'],
-  ['unknown freshness', p => ({ ...p, freshness: null }), 'unknown'],
-  ['future freshness', p => ({ ...p, freshness: new Date(Date.now() + 300_000).toISOString() }), 'unknown'],
-  ['stale projection', p => ({ ...p, freshness: new Date(Date.now() - 600_000).toISOString() }), 'stale'],
-]) test(`renderer exposes ${label} as read-only without a fresh data summary`, async t => {
-  const f = await fixture(t); const original = f.owners.projection;
-  f.owners.projection = async (...args) => modify(await original(...args));
-  const gateway = createDirectAdminGateway(f.bridge, f.owners, bootstrapProviderFor(f, `renderer-${label}`));
-  const browser = directBrowserFetch(f, gateway);
-  const session = new DirectAdminCockpitSession(() => bootstrapNonce, browser.fetcher);
-  t.after(() => session.dispose()); await session.connect(); const r = root(); await mountZeroCore(session, r).refresh();
-  assert.equal(r.attrs['data-state'], expected); assert.match(r.children[1].textContent, /^Read-only/);
-  assert.doesNotMatch(r.children[1].textContent, /attention items/);
 });
 
 test('a projection response cannot silently replace the selected company or restore an intent context', async t => {

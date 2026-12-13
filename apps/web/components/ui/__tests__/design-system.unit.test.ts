@@ -144,11 +144,10 @@ describe("getNavSections (Sorted Field)", () => {
     const sections = getNavSections("admin");
     expect(sections.map((section) => section.label).filter(Boolean)).toEqual([
       "Command",
+      "My work",
       "Operations",
-      "Workforce",
       "Quality & Standards",
       "Assets & Supply",
-      "Insight",
     ]);
     expect(sections[sections.length - 1].label).toBe("");
     expect(sections[sections.length - 1].items.map((item) => item.href)).toEqual(["/app/settings"]);
@@ -181,20 +180,33 @@ describe("getNavSections (Sorted Field)", () => {
     expect(items.map((item) => item.href)).toEqual(["/app/my-work", "/app/day-review", "/app/settings"]);
   });
 
-  it("organises operations, workforce, standards, assets and insight separately", () => {
+  it("puts command destinations first and keeps operations, standards and assets separate", () => {
     const sections = getNavSections("owner");
+    expect(sections.find((section) => section.label === "Command")?.items.map((item) => [item.label, item.href])).toEqual([
+      ["Command", "/app"],
+      ["Activity", "/app/activity"],
+      ["Map", "/app/map"],
+      ["Jobs", "/app/jobs"],
+      ["Workforce", "/app/workforce"],
+      ["Analytics", "/app/operations-analytics"],
+      ["Console", "/app/console"],
+    ]);
+    expect(sections.find((section) => section.label === "My work")?.items.map((item) => item.label)).toEqual(["Today", "Day Review"]);
     expect(sections.find((section) => section.label === "Operations")?.items.map((item) => item.label)).toEqual([
-      "Jobs",
       "Work Orders",
       "Visits",
       "Schedule",
       "Tracking",
       "Sites",
     ]);
-    expect(sections.find((section) => section.label === "Workforce")?.items.map((item) => item.label)).toEqual(["Workforce"]);
     expect(sections.find((section) => section.label === "Quality & Standards")?.items.map((item) => item.label)).toEqual(["Standards"]);
     expect(sections.find((section) => section.label === "Assets & Supply")?.items.map((item) => item.label)).toEqual(["Materials", "Assets"]);
-    expect(sections.find((section) => section.label === "Insight")?.items.map((item) => item.label)).toEqual(["Analytics"]);
+  });
+
+  it("never renders an empty navigation section", () => {
+    for (const role of ["owner", "admin", "tech"] as const) {
+      for (const section of getNavSections(role)) expect(section.items.length).toBeGreaterThan(0);
+    }
   });
 });
 

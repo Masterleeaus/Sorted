@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client } from "pg";
 import { CLIENT_CAN_RECEIVE_REQUESTED_SMS_SQL } from "@/lib/sms/outbound";
+import { testClientIp } from "../../../test/client-ip";
 
 // TASK-161: portal self-service — request service, edit info, email change,
 // combined invoice PDF. Every write needs a portal session for that client.
@@ -21,7 +22,7 @@ describe.skipIf(!RUN)("portal self-service", () => {
   let portalToken = "";
   let cookie = "";
   let previewCookie = "";
-  const ip = () => ({ "x-forwarded-for": `it-self-${randomUUID()}` });
+  const ip = () => ({ "x-forwarded-for": testClientIp() });
 
   beforeAll(async () => {
     db = new Client({ connectionString: process.env.TEST_DATABASE_URL });

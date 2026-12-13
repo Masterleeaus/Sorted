@@ -32,11 +32,14 @@ describe("Era 2 Wave F — human language on list/create surfaces", () => {
     expect(src).not.toMatch(/backLabel="Clients"/);
   });
 
-  it("work-orders list redirects to /app/jobs so humans never see a Work Orders board", () => {
+  it("work-orders list is a signed-in Sorted Field operations page, not an office board", () => {
+    // Sorted Field keeps Work Orders as an Operations destination (see AppShell
+    // fieldSections). The list must stay behind a session and must not offer
+    // office-only Desk or Pay entry points.
     const src = readApp("work-orders/page.tsx");
-    expect(src).toMatch(/redirect\(["']\/app\/jobs["']\)/);
-    expect(src).not.toMatch(/title="Work Orders"/);
-    expect(src).not.toContain("WorkOrderBoard");
+    expect(src).toMatch(/redirect\(["']\/login["']\)/);
+    expect(src).toMatch(/Sorted Field/);
+    expect(src).not.toMatch(/\/app\/invoices\/new|\/app\/estimates\/new/);
   });
 
   it("work-orders/new redirects into job create", () => {

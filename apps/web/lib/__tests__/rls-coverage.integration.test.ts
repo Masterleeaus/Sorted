@@ -19,7 +19,8 @@ describe.skipIf(!enabled)("account-scoped tables enforce RLS in the live schema"
   const accountA = randomUUID();
   const accountB = randomUUID();
 
-  // Every public table that has an account_id column.
+  // Every public table that has a company_id tenant column (renamed from
+  // account_id in migration 209; the session setting keeps its old name).
   const ACCOUNT_TABLES_SQL = `
     SELECT c.relname AS name, c.relrowsecurity AS rls, c.relforcerowsecurity AS forced,
            EXISTS (
@@ -30,14 +31,14 @@ describe.skipIf(!enabled)("account-scoped tables enforce RLS in the live schema"
            ) AS has_account_policy
     FROM pg_class c
     JOIN pg_namespace n ON n.oid = c.relnamespace
-    JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'account_id' AND NOT a.attisdropped
+    JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'company_id' AND NOT a.attisdropped
     WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
     ORDER BY c.relname`;
 
   beforeAll(async () => {
     await admin.query("INSERT INTO accounts (id, name) VALUES ($1, 'RLS cov A'), ($2, 'RLS cov B')", [accountA, accountB]);
     await admin.query(
-      `INSERT INTO pricing_rule_snapshots (account_id, version, rules) VALUES ($1, 'cov-test', '{}'::jsonb)`,
+      `INSERT INTO pricing_rule_snapshots (company_id, version, rules) VALUES ($1, 'cov-test', '{}'::jsonb)`,
       [accountB],
     );
   });
@@ -53,7 +54,11 @@ describe.skipIf(!enabled)("account-scoped tables enforce RLS in the live schema"
       ACCOUNT_TABLES_SQL,
     );
     expect(rows.length).toBeGreaterThan(0);
-    const notForced = rows.filter((r) => !r.rls || !r.forced).map((r) => r.name);
+    // organisation_memberships keeps RLS enabled but not forced: its SECURITY
+    // DEFINER login resolver reads it before any company context exists
+    // (migrations 210 and 213).
+    const UNFORCED_BY_DESIGN = new Set(["organisation_memberships"]);
+    const notForced = rows.filter((r) => !r.rls || (!r.forced && !UNFORCED_BY_DESIGN.has(r.name))).map((r) => r.name);
     const noPolicy = rows.filter((r) => !r.has_account_policy).map((r) => r.name);
     expect(notForced).toEqual([]);
     expect(noPolicy).toEqual([]);
@@ -64,14 +69,14 @@ describe.skipIf(!enabled)("account-scoped tables enforce RLS in the live schema"
     try {
       await client.query("BEGIN");
       await client.query("SELECT set_config('app.current_account_id', $1, true)", [accountA]);
-      expect((await client.query("SELECT id FROM pricing_rule_snapshots WHERE account_id = $1", [accountB])).rows)
+      expect((await client.query("SELECT id FROM pricing_rule_snapshots WHERE company_id = $1", [accountB])).rows)
         .toEqual([]);
       await client.query("ROLLBACK");
 
       await client.query("BEGIN");
       await client.query("SELECT set_config('app.current_account_id', $1, true)", [accountB]);
-      expect((await client.query("SELECT account_id FROM pricing_rule_snapshots")).rows)
-        .toEqual([{ account_id: accountB }]);
+      expect((await client.query("SELECT company_id FROM pricing_rule_snapshots")).rows)
+        .toEqual([{ company_id: accountB }]);
       await client.query("ROLLBACK");
 
       await expect(runtime.query("SELECT id FROM pricing_rule_snapshots")).resolves.toMatchObject({ rows: [] });

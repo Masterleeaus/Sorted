@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client } from "pg";
+import { testClientIp } from "../../../test/client-ip";
 
 // TASK-160: staff "view as client" preview is short-lived and read-only.
 const RUN = Boolean(process.env.TEST_DATABASE_URL && process.env.TEST_BASE_URL);
@@ -25,7 +26,7 @@ describe.skipIf(!RUN)("admin portal preview", () => {
   beforeAll(async () => {
     const login = await fetch(`${BASE_URL}/api/v1/auth/login`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-forwarded-for": `it-preview-${randomUUID()}` },
+      headers: { "Content-Type": "application/json", "x-forwarded-for": testClientIp() },
       body: JSON.stringify({ email: "admin@test.com", password: "password" }),
     });
     adminCookie = (login.headers.get("set-cookie") ?? "").split(";")[0];
