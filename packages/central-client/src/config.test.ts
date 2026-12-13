@@ -40,9 +40,33 @@ describe("parseCentralOidcConfig", () => {
     expect(Object.isFrozen(config)).toBe(true);
   });
 
+  it("reads Central's settings-file names, defaults the JWKS URI and audience, and keeps the secret and resource", () => {
+    const config = parseCentralOidcConfig({
+      [CENTRAL_CLIENT_ENV.issuer]: "https://auth.example.test/oidc",
+      [CENTRAL_CLIENT_ENV.stateKey]: KEY,
+      TITAN_OIDC_CLIENT_ID: "logto-app-id",
+      TITAN_OIDC_REDIRECT_URI: "https://app.sortedat.work/auth/titan/field/callback",
+      TITAN_OIDC_CLIENT_SECRET: "s3cret value",
+      TITAN_OIDC_RESOURCE: "urn:titan-central:app:sorted",
+    });
+    expect(config.clientId).toBe("logto-app-id");
+    expect(config.redirectUri).toBe("https://app.sortedat.work/auth/titan/field/callback");
+    expect(config.jwksUri).toBe("https://auth.example.test/oidc/jwks");
+    expect(config.audience).toBe("logto-app-id");
+    expect(config.clientSecret).toBe("s3cret value");
+    expect(config.resource).toBe("urn:titan-central:app:sorted");
+  });
+
+  it("prefers the TITAN_FIELD_* names when both are set", () => {
+    const config = parseCentralOidcConfig(baseEnv({ TITAN_OIDC_CLIENT_ID: "other" }));
+    expect(config.clientId).toBe("sorted-client");
+    expect(config.clientSecret).toBeNull();
+    expect(config.resource).toBeNull();
+  });
+
   it("names the missing variable without echoing any value", () => {
     const env = baseEnv({ [CENTRAL_CLIENT_ENV.clientId]: undefined });
-    expect(() => parseCentralOidcConfig(env)).toThrow(/TITAN_FIELD_CLIENT_ID must be set/);
+    expect(() => parseCentralOidcConfig(env)).toThrow(/TITAN_FIELD_CLIENT_ID \(or TITAN_OIDC_CLIENT_ID\) must be set/);
     expect(codeOf(() => parseCentralOidcConfig(env))).toBe("config_invalid");
   });
 

@@ -22,7 +22,8 @@ const env = {
   TITAN_OIDC_ISSUER: ISSUER,
   TITAN_OIDC_JWKS_URI: `${ISSUER}/jwks`,
   TITAN_FIELD_CLIENT_ID: "sorted-test-client",
-  TITAN_FIELD_REDIRECT_URI: "https://sorted.example.test/api/central/callback",
+  TITAN_FIELD_REDIRECT_URI: "https://sorted.example.test/auth/titan/field/callback",
+  TITAN_CENTRAL_ORIGIN: "https://central.example.test",
   TITAN_FIELD_AUDIENCE: "https://api.example.test",
   TITAN_OIDC_STATE_KEY: randomBytes(32).toString("base64"),
 };
@@ -37,17 +38,33 @@ function signIdToken(claims: Record<string, unknown>, key: KeyObject = privateKe
   return `${h}.${p}.${s.sign(key).toString("base64url")}`;
 }
 
-type Stub = { fetcher: (input: string, init?: RequestInit) => Promise<Response>; tokenCalls: number; nonceSeen: () => string | null; lastIdTokenClaims: Record<string, unknown> };
+type Stub = {
+  fetcher: (input: string, init?: RequestInit) => Promise<Response>;
+  tokenCalls: number;
+  nonceSeen: () => string | null;
+  lastIdTokenClaims: Record<string, unknown>;
+  accessChecks: { url: string; authorization: string | null }[];
+};
 
-function makeStub(opts: { discoveryStatus?: number; tokenOk?: boolean; sub?: string; tamperNonce?: boolean } = {}): Stub {
+function makeStub(
+  opts: { discoveryStatus?: number; tokenOk?: boolean; sub?: string; tamperNonce?: boolean; accessAllowed?: boolean; noAccessToken?: boolean } = {},
+): Stub {
   const stub: Stub = {
     tokenCalls: 0,
+    accessChecks: [],
     nonceSeen: () => currentNonce,
     lastIdTokenClaims: {},
     fetcher: async (input, init) => {
       if (input === `${ISSUER}/.well-known/openid-configuration`) {
         if (opts.discoveryStatus) return new Response("err", { status: opts.discoveryStatus });
         return new Response(JSON.stringify({ issuer: ISSUER, authorization_endpoint: AUTH_ENDPOINT, token_endpoint: TOKEN_ENDPOINT }), { status: 200 });
+      }
+      if (input.startsWith("https://central.example.test/v1/access/check?")) {
+        stub.accessChecks.push({ url: input, authorization: new Headers(init?.headers).get("authorization") });
+        const allowed = opts.accessAllowed !== false;
+        return new Response(JSON.stringify(allowed ? { allowed: true, role: "owner", reason: "allowed" } : { allowed: false, role: null, reason: "no_membership" }), {
+          status: allowed ? 200 : 403,
+        });
       }
       if (input === `${ISSUER}/jwks`) return new Response(JSON.stringify({ keys: [publicJwk] }), { status: 200 });
       if (input === TOKEN_ENDPOINT) {
@@ -62,7 +79,10 @@ function makeStub(opts: { discoveryStatus?: number; tokenOk?: boolean; sub?: str
           exp: Math.floor(Date.now() / 1000) + 120,
         };
         stub.lastIdTokenClaims = claims;
-        return new Response(JSON.stringify({ id_token: signIdToken(claims) }), { status: 200 });
+        return new Response(
+          JSON.stringify(opts.noAccessToken ? { id_token: signIdToken(claims) } : { id_token: signIdToken(claims), access_token: "user-access-token" }),
+          { status: 200 },
+        );
       }
       throw new Error(`unexpected fetch ${input} ${init?.method ?? "GET"}`);
     },
@@ -76,7 +96,7 @@ function noteNonce(location: string) {
   currentNonce = new URL(location).searchParams.get("nonce");
 }
 
-const linked: LinkedLocalUser = { userId: "u-1", accountId: "a-1", role: "owner" };
+const linked: LinkedLocalUser = { userId: "u-1", accountId: "3f2a9c1e-8b7d-4e6f-9a0b-1c2d3e4f5a6b", role: "owner" };
 const now = () => Date.now();
 
 async function signIn(stub: Stub) {
@@ -146,6 +166,41 @@ describe("callback", () => {
     );
     expect(result).toEqual({ kind: "signed_in", user: linked, clearPendingCookie: true });
     expect(stub.tokenCalls).toBe(1);
+    expect(stub.accessChecks).toHaveLength(1);
+    const check = new URL(stub.accessChecks[0].url);
+    expect([...check.searchParams.keys()].sort()).toEqual(["action", "application", "organisation_id"]);
+    expect(check.searchParams.get("organisation_id")).toBe(linked.accountId);
+    expect(check.searchParams.get("application")).toBe("field");
+    expect(check.searchParams.get("action")).toBe("session:open");
+    expect(stub.accessChecks[0].authorization).toBe("Bearer user-access-token");
+  });
+
+  it("refuses when Central's access check says no, or no access token came back", async () => {
+    for (const opts of [{ accessAllowed: false }, { noAccessToken: true }]) {
+      const stub = makeStub(opts);
+      const started = await signIn(stub);
+      const state = new URL(started.location).searchParams.get("state");
+      const result = await finishCentralSignIn(
+        { code: "auth-code", state, error: null, pendingCookie: started.pendingCookie },
+        { env, fetcher: stub.fetcher, now, resolveLocalUser: async () => linked },
+      );
+      expect(result.kind).toBe("failed");
+    }
+  });
+
+  it("refuses when TITAN_CENTRAL_ORIGIN is not set, without guessing an origin", async () => {
+    const stub = makeStub();
+    const { TITAN_CENTRAL_ORIGIN: _omit, ...noOrigin } = env;
+    const started = await startCentralSignIn({ env: noOrigin, fetcher: stub.fetcher, now });
+    if (started.kind !== "redirect") throw new Error("expected redirect");
+    noteNonce(started.location);
+    const state = new URL(started.location).searchParams.get("state");
+    const result = await finishCentralSignIn(
+      { code: "auth-code", state, error: null, pendingCookie: started.pendingCookie },
+      { env: noOrigin, fetcher: stub.fetcher, now, resolveLocalUser: async () => linked },
+    );
+    expect(result.kind).toBe("failed");
+    expect(stub.accessChecks).toHaveLength(0);
   });
 
   it("fails closed when the Central subject has no local link (default resolver)", async () => {
@@ -223,12 +278,14 @@ describe("callback", () => {
 describe("route handlers", () => {
   it("sign-in and callback return 404 when the flag is off", async () => {
     vi.stubEnv("TITAN_SORTED_CENTRAL_ENABLED", "");
-    const signInRoute = await import("@/app/api/central/sign-in/route");
-    const callbackRoute = await import("@/app/api/central/callback/route");
+    const signInRoute = await import("@/app/auth/titan/field/start/route");
+    const legacySignInRoute = await import("@/app/api/central/sign-in/route");
+    const callbackRoute = await import("@/app/auth/titan/field/callback/route");
+    expect((await legacySignInRoute.GET()).status).toBe(404);
     const res1 = await signInRoute.GET();
     expect(res1.status).toBe(404);
     const { NextRequest } = await import("next/server");
-    const res2 = await callbackRoute.GET(new NextRequest("https://sorted.example.test/api/central/callback?code=c&state=s"));
+    const res2 = await callbackRoute.GET(new NextRequest("https://sorted.example.test/auth/titan/field/callback?code=c&state=s"));
     expect(res2.status).toBe(404);
   });
 });

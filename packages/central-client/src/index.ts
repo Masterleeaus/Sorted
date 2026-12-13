@@ -18,6 +18,7 @@ export {
 export {
   beginLogin,
   buildTokenExchangeBody,
+  tokenExchangeHeaders,
   LOGIN_TTL_MS,
   openPendingLogin,
   type BeginLoginResult,

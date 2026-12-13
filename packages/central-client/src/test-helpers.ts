@@ -16,6 +16,8 @@ export function testConfig(overrides: Partial<CentralOidcConfig> = {}): CentralO
     scope: "openid profile email",
     stateKey: Buffer.alloc(32, 7),
     allowInsecureLocalhost: false,
+    clientSecret: null,
+    resource: null,
     ...overrides,
   });
 }

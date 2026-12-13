@@ -52,6 +52,7 @@ export function beginLogin({ config, discovery, now = Date.now(), random }: Begi
     code_challenge: codeChallengeS256(verifier),
     code_challenge_method: "S256",
   };
+  if (config.resource) params.resource = config.resource;
   for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
 
   return Object.freeze({
@@ -103,11 +104,30 @@ export function buildTokenExchangeBody(config: CentralOidcConfig, code: string, 
   if (typeof code !== "string" || code.length === 0 || code.length > 2048) {
     throw new CentralClientError("code_invalid", "authorization code missing");
   }
-  return new URLSearchParams({
+  const body = new URLSearchParams({
     grant_type: "authorization_code",
     code,
     redirect_uri: config.redirectUri,
     client_id: config.clientId,
     code_verifier: codeVerifier,
   });
+  if (config.resource) body.set("resource", config.resource);
+  return body;
+}
+
+/**
+ * Headers for the token endpoint. A confidential client (Logto "Traditional web") authenticates
+ * with client_secret_basic. The secret is form-encoded first, as RFC 6749 section 2.3.1 requires.
+ */
+export function tokenExchangeHeaders(config: CentralOidcConfig): Record<string, string> {
+  const headers: Record<string, string> = {
+    "content-type": "application/x-www-form-urlencoded",
+    accept: "application/json",
+  };
+  if (config.clientSecret) {
+    const user = encodeURIComponent(config.clientId);
+    const pass = encodeURIComponent(config.clientSecret);
+    headers.authorization = `Basic ${Buffer.from(`${user}:${pass}`, "utf8").toString("base64")}`;
+  }
+  return headers;
 }
