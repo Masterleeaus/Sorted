@@ -49,9 +49,9 @@ test.describe("Required release smoke — admin core flow", () => {
 
   test("1. Admin login lands on the Overview dashboard", async ({ page }) => {
     await login(page);
-    // The dashboard h1 is the time-of-day greeting ("Good morning/afternoon/
-    // evening 👋"); the "Overview" label lives in the sidebar nav, not the h1.
-    await expect(page.locator("h1")).toContainText("Good ");
+    // The owner dashboard at /app is titled "Command" (one h1 per page); the
+    // operations panel below it uses a second-level "Jobs" heading.
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Command");
   });
 
   test("2. Admin can create a launch client", async ({ page }) => {
