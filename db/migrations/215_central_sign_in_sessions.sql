@@ -1,7 +1,12 @@
 -- =============================================================================
--- 212_central_sign_in_sessions.sql — Titan Central sign-in and session revocation
+-- 215_central_sign_in_sessions.sql — Titan Central sign-in and session revocation
 --
--- Builds on 210_organisation_memberships.sql. Two additions:
+-- Builds on 210_organisation_memberships.sql and 212_organisation_memberships_company_id.sql.
+-- First merged as 212_central_sign_in_sessions.sql, which collided with the
+-- 212 prefix and sorted before the company_id rename, so its lookup read a
+-- column that no longer exists. Renumbered to 215 and reads company_id. Every
+-- statement is idempotent (IF NOT EXISTS / CREATE OR REPLACE), so a database
+-- that already ran the 212 file applies this one safely. Two additions:
 --
 -- 1. list_central_subject_memberships(subject): the login-time list of a
 --    verified Central subject's active memberships. Sign-in checks each one
@@ -41,7 +46,7 @@ RETURNS TABLE (
   LANGUAGE sql STABLE SECURITY DEFINER
   SET search_path = public
 AS $$
-  SELECT m.titan_organisation_id, m.account_id, m.user_id, m.role, m.revision, m.central_session_generation
+  SELECT m.titan_organisation_id, m.company_id, m.user_id, m.role, m.revision, m.central_session_generation
     FROM organisation_memberships m
    WHERE m.central_subject = p_subject
      AND m.state = 'active'

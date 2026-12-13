@@ -10,10 +10,15 @@ import { createHmac, timingSafeEqual } from "node:crypto";
  */
 
 export const SCHEDULED_SOURCE_PRODUCT = "scheduled";
+/**
+ * Wire names, as Scheduled emits them and Central's registry accepts them (issue #128).
+ * Central's eventType rule (^[a-z][a-z0-9_]{0,63}$) refuses dots, so the prose names
+ * booking.created, booking.cancelled and booking.rescheduled never arrive on the wire.
+ */
 export const SCHEDULED_BOOKING_EVENT_TYPES = [
-  "booking.created",
-  "booking.cancelled",
-  "booking.rescheduled",
+  "booking_created",
+  "booking_cancelled",
+  "booking_rescheduled",
 ] as const;
 export type ScheduledBookingEventType = (typeof SCHEDULED_BOOKING_EVENT_TYPES)[number];
 export const SCHEDULED_BOOKING_SCHEMA_VERSION = 1;

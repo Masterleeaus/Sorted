@@ -91,3 +91,24 @@ The checker in `scripts/check-migration-prefixes.mjs` enforces that.
 1. Confirm `schema_migrations` in each environment includes all fourteen grandfathered filenames. The query in
    `DEPLOY.md` (section 5, "SELECT filename, applied_at FROM schema_migrations ...") works for this.
 2. The recommendation holds only if every file is applied or none of its filenames is ever renamed.
+
+## Addendum, 13 Dec 2026: prefixes 209 and 210 (issues #100, #134)
+
+Both pairs were merged to `main` and are now on the grandfathered list in
+`scripts/check-migration-prefixes.mjs`, so the guard passes on `main`.
+
+| Prefix | Files, in the order they run | Order matters? |
+|---|---|---|
+| 209 | `209_rename_account_id_to_company_id.sql`, then `209_scheduled_booking_links.sql` | No. The links table uses `company_id`, which exists either way. |
+| 210 | `210_organisation_memberships.sql`, then `210_rls_force_and_pricing_policy.sql` | Partly. `210_organisation_memberships.sql` sorts after the 209 rename and still created `account_id`. Migration `212_organisation_memberships_company_id.sql` renames that column to `company_id`, so every environment ends on the same schema whichever way it got there. |
+
+Recommendation: **keep** both pairs, for the reasons above. The rename in 209 cannot be undone once applied,
+and applied state is not visible in the repo, so renaming any of these files is not safe. Renumbering stays
+open in #134 only if an owner wants it, with a ledger plan per environment.
+
+`212_central_sign_in_sessions.sql` (PR #141) also took prefix 212 and sorted before
+`212_organisation_memberships_company_id.sql`, so its sign-in lookup read the renamed
+`account_id` column and failed. It is renumbered to `215_central_sign_in_sessions.sql`,
+reads `company_id`, and stays idempotent for any database that already ran the 212 file.
+
+Next free prefix at this date: `216`.

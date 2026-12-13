@@ -34,6 +34,8 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Run ESLint across all workspaces
         run: pnpm lint
+      - name: Check Titan donor manifest checksums
+        run: pnpm check:titan-manifest
       - name: Validate backup, restore and restore-drill shell syntax
         run: bash -n scripts/backup-garonhome.sh scripts/restore-garonhome.sh scripts/verify-backup-garonhome.sh scripts/lib/backup-policy.sh scripts/lib/backup-archive-safety.sh
       - name: Validate migration and seed shell syntax
@@ -71,6 +73,8 @@ jobs:
         run: |
           node scripts/check-migration-prefixes.mjs
           node --test scripts/*.test.mjs
+      - name: Reject tracked archives, env files, keys and logs (issue #34)
+        run: node scripts/check-tracked-files.mjs
 
   # ── 2. Typecheck ─────────────────────────────────────────────────────────
   typecheck:
@@ -154,6 +158,8 @@ jobs:
     env:
       TEST_DATABASE_URL: postgresql://test@localhost:5432/aifsm_test
       TEST_RUNTIME_DATABASE_URL: postgresql://ai_fsm_web@localhost:5432/aifsm_test
+      # Owner connection used only to seed and clean up runtime-role isolation tests.
+      TEST_ADMIN_DATABASE_URL: postgresql://test@localhost:5432/aifsm_test
       LOCATION_INTERNAL_KEY: ci-internal-test-only
       # The worker's own role (BYPASSRLS, explicit grant list) for the worker-role suite.
       TEST_WORKER_DATABASE_URL: postgresql://ai_fsm_worker@localhost:5432/aifsm_test
