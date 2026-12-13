@@ -5,6 +5,7 @@ import { completeFieldSignIn } from "../field-callback";
 import { sealLoginTransaction } from "../login-state";
 import type { LinkedMembership } from "../field-sign-in";
 import { SORTED_ENV, fakeFetch, jsonResponse } from "./fakes";
+import { HANDBACK_ENV } from "./handback-fakes";
 
 const NOW = 1_794_240_000;
 const ISSUER = SORTED_ENV.TITAN_OIDC_ISSUER;
@@ -17,6 +18,7 @@ const DISCOVERY = {
 };
 const ORG_A = "0b5e3c1e-1111-4a4a-8a8a-000000000001";
 const ORG_B = "0b5e3c1e-2222-4a4a-8a8a-000000000002";
+const ORG_C = "0b5e3c1e-3333-4a4a-8a8a-000000000003";
 const SUBJECT = "logto_subject_0001";
 const ACCESS_TOKEN = "eyJhbGciOiJSUzI1NiJ9.eyJhdWQiOiJ1cm46dGl0YW4tY2VudHJhbDphcHA6c29ydGVkIn0.c2ln";
 
@@ -175,5 +177,69 @@ describe("completeFieldSignIn", () => {
     expect((await run(s, [], {}, { ...SORTED_ENV, TITAN_OIDC_CLIENT_ID: undefined })).result)
       .toEqual({ kind: "refused", code: "central_unavailable", variable: "TITAN_OIDC_CLIENT_ID" });
     expect(s.calls).toHaveLength(0);
+  });
+
+  describe("company chosen on Central's list", () => {
+    const chosenCookie = (company: { sub: string; organisationId: string }) =>
+      sealLoginTransaction({ state: "state-1", nonce: "nonce-1", verifier: "verifier-1", iat: NOW, company });
+    const checked = (s: Awaited<ReturnType<typeof setup>>) =>
+      s.calls.filter((c) => c.url.includes("/v1/access/check")).map((c) => new URL(c.url).searchParams.get("organisation_id"));
+
+    it("opens the chosen linked company after Central's access check for it alone", async () => {
+      // The link is stored in capitals; Central's token carries lower case.
+      const s = await setup({ access: { [ORG_A]: ALLOW, [ORG_B.toUpperCase()]: ALLOW } });
+      const { result } = await run(s, [link(ORG_A), link(ORG_B.toUpperCase())],
+        { loginCookie: chosenCookie({ sub: SUBJECT, organisationId: ORG_B }) }, HANDBACK_ENV);
+      expect(result).toMatchObject({ kind: "signed_in", subject: SUBJECT, company: { organisationId: ORG_B.toUpperCase() } });
+      expect(checked(s)).toEqual([ORG_B.toUpperCase()]);
+    });
+
+    it("still refuses the chosen company when Central's access check says no", async () => {
+      const s = await setup({ access: { [ORG_A]: ALLOW, [ORG_B]: DENY } });
+      const { result } = await run(s, [link(ORG_A), link(ORG_B)],
+        { loginCookie: chosenCookie({ sub: SUBJECT, organisationId: ORG_B }) }, HANDBACK_ENV);
+      expect(result).toEqual({ kind: "refused", code: "central_access_denied" });
+      expect(checked(s)).toEqual([ORG_B]);
+    });
+
+    it("ignores a choice made for another person and goes on as before, to the plain list", async () => {
+      const s = await setup({ access: { [ORG_A]: ALLOW, [ORG_B]: ALLOW } });
+      const logged: string[] = [];
+      const result = await completeFieldSignIn(
+        { code: "code-1", state: "state-1", error: null, loginCookie: chosenCookie({ sub: "someone_else", organisationId: ORG_B }) },
+        { env: HANDBACK_ENV, fetch: s.fetch, now: () => NOW + 5, jwks: () => s.jwks,
+          listMemberships: async () => [link(ORG_A), link(ORG_B)],
+          log: (event, fields) => logged.push(`${event}:${fields?.reason ?? ""}`) },
+      );
+      expect(result).toEqual({ kind: "choose_in_central", location: "https://central.test/auth/central/start" });
+      expect(logged).toContain("central company choice ignored:subject_mismatch");
+    });
+
+    it("ignores a company the person is not linked to in Sorted", async () => {
+      const s = await setup({ access: { [ORG_A]: ALLOW, [ORG_C]: ALLOW } });
+      const one = await run(s, [link(ORG_A)], { loginCookie: chosenCookie({ sub: SUBJECT, organisationId: ORG_C }) }, HANDBACK_ENV);
+      expect(one.result).toMatchObject({ kind: "signed_in", company: { organisationId: ORG_A } });
+      expect(checked(s)).toEqual([ORG_A]);
+    });
+
+    it("with the hand-back on, sends a person with several companies to the list with Sorted's return address and a fresh state", async () => {
+      const s = await setup({ access: { [ORG_A]: ALLOW, [ORG_B]: ALLOW } });
+      const { result } = await run(s, [link(ORG_A), link(ORG_B)], {}, HANDBACK_ENV);
+      expect(result.kind).toBe("choose_in_central");
+      if (result.kind !== "choose_in_central") return;
+      const url = new URL(result.location);
+      expect(url.origin + url.pathname).toBe("https://central.test/auth/central/start");
+      expect([...url.searchParams.keys()]).toEqual(["return_to", "state"]);
+      expect(url.searchParams.get("return_to")).toBe("https://sorted.test/auth/titan/field/start");
+      expect(url.searchParams.get("state")).toBe(result.handbackState);
+      expect(result.handbackState).toMatch(/^[A-Za-z0-9_-]{16,128}$/);
+    });
+
+    it("refuses sign-in when the hand-back secret is malformed, naming the variable", async () => {
+      const s = await setup();
+      const { result } = await run(s, [], {}, { ...HANDBACK_ENV, TITAN_CENTRAL_HANDBACK_SECRET: "nope" });
+      expect(result).toEqual({ kind: "refused", code: "central_unavailable", variable: "TITAN_CENTRAL_HANDBACK_SECRET" });
+      expect(s.calls).toHaveLength(0);
+    });
   });
 });

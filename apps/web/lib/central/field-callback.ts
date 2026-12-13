@@ -11,6 +11,14 @@
  *      check (session:open on application `field`) using the person's access token
  *   6. one allowed company opens a session; several go to Central's company list
  *
+ * Company chosen on Central's list (company-handback.ts): when the start route kept
+ * a verified choice in the login transaction, it is used first, but only if its sub
+ * equals the ID token's sub and the company is one of the person's linked Sorted
+ * companies; Central's access check is still asked for it. Otherwise sign-in goes on
+ * as without a choice. When the hand-back is on, a trip to Central's list carries
+ * return_to and a fresh state (returned as handbackState for the route's cookie).
+ * A trip after an unusable choice goes to the plain list, so a bad choice cannot loop.
+ *
  * Network, keys, clock and database are injected so tests use fakes only.
  */
 
@@ -18,6 +26,7 @@ import { createRemoteJWKSet, type JWTVerifyGetKey } from "jose";
 import { createEntitlementReader } from "@ai-fsm/central-client";
 import { CentralConfigError, type EnvSource } from "./config";
 import { LoginStateError, openLoginTransaction } from "./login-state";
+import { newHandbackState, readHandbackSettings, type HandbackSettings } from "./company-handback";
 import {
   OidcError,
   exchangeAuthorizationCode,
@@ -33,6 +42,7 @@ import {
   readFieldSignInConfig,
   toOidcConfig,
   type ChosenCompany,
+  type CompanyDecision,
   type FieldSignInConfig,
   type FieldSignInError,
   type LinkedMembership,
@@ -60,7 +70,12 @@ export interface FieldCallbackDeps {
 export type FieldCallbackResult =
   | { readonly kind: "disabled" }
   | { readonly kind: "signed_in"; readonly subject: string; readonly company: ChosenCompany }
-  | { readonly kind: "choose_in_central"; readonly location: string }
+  | {
+      readonly kind: "choose_in_central";
+      readonly location: string;
+      /** Set when the hand-back is on: the route keeps it in the start route's state cookie. */
+      readonly handbackState?: string;
+    }
   | { readonly kind: "refused"; readonly code: FieldSignInError; readonly variable?: string };
 
 /** Default Central check: GET /v1/access/check?application=field&action=session:open with the person's token. */
@@ -84,8 +99,10 @@ export async function completeFieldSignIn(
     ({ kind: "refused", code, ...(variable ? { variable } : {}) });
 
   let config: FieldSignInConfig;
+  let handback: HandbackSettings | null;
   try {
     config = readFieldSignInConfig(env);
+    handback = readHandbackSettings(env, config);
   } catch (error) {
     if (error instanceof CentralConfigError) return refused("central_unavailable", error.variable);
     throw error;
@@ -131,9 +148,34 @@ export async function completeFieldSignIn(
       accessToken: tokens.accessToken,
       fetch: fetchImpl,
     });
-    const decision = await decideCompany(memberships, check);
+
+    let decision: CompanyDecision | null = null;
+    const chosen = tx.company;
+    if (chosen) {
+      if (chosen.sub !== claims.sub) {
+        log("central company choice ignored", { reason: "subject_mismatch" });
+      } else {
+        const wanted = chosen.organisationId.toLowerCase();
+        const linked = memberships.filter(
+          (m) => typeof m.organisationId === "string" && m.organisationId.toLowerCase() === wanted,
+        );
+        if (linked.length === 0) log("central company choice ignored", { reason: "company_not_linked" });
+        // One company only: the access check still decides, and the answer is never "choose".
+        else decision = await decideCompany(linked, check);
+      }
+    }
+    decision ??= await decideCompany(memberships, check);
+
     if (decision.kind === "single") return { kind: "signed_in", subject: claims.sub, company: decision.company };
-    if (decision.kind === "choose_in_central") return { kind: "choose_in_central", location: centralCompanyListUrl(config) };
+    if (decision.kind === "choose_in_central") {
+      if (!handback || chosen) return { kind: "choose_in_central", location: centralCompanyListUrl(config) };
+      const state = newHandbackState();
+      return {
+        kind: "choose_in_central",
+        location: centralCompanyListUrl(config, { returnTo: handback.returnTo, state }),
+        handbackState: state,
+      };
+    }
     log("central sign-in refused", { code: decision.code });
     return refused(decision.code);
   } catch (error) {

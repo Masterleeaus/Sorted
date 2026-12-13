@@ -157,9 +157,21 @@ export function toOidcConfig(config: FieldSignInConfig): CentralOidcConfig {
   };
 }
 
-/** Central's company list. The person picks there; Central remembers the last choice. */
-export function centralCompanyListUrl(config: Pick<FieldSignInConfig, "centralOrigin">): string {
-  return new URL(CENTRAL_COMPANY_LIST_PATH, config.centralOrigin).toString();
+/**
+ * Central's company list. The person picks there; Central remembers the last choice.
+ * With `handback` (lib/central/company-handback.ts), Central sends the chosen company
+ * back to `returnTo` (Sorted's start route) inside a signed token bound to `state`.
+ */
+export function centralCompanyListUrl(
+  config: Pick<FieldSignInConfig, "centralOrigin">,
+  handback?: { readonly returnTo: string; readonly state: string },
+): string {
+  const url = new URL(CENTRAL_COMPANY_LIST_PATH, config.centralOrigin);
+  if (handback) {
+    url.searchParams.set("return_to", handback.returnTo);
+    url.searchParams.set("state", handback.state);
+  }
+  return url.toString();
 }
 
 /**

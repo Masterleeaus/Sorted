@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSession, setSessionCookie } from "@/lib/auth/session";
+import {
+  HANDBACK_STATE_COOKIE,
+  HANDBACK_STATE_COOKIE_PATH,
+  HANDBACK_STATE_MAX_AGE_SECONDS,
+} from "@/lib/central/company-handback";
 import { completeFieldSignIn } from "@/lib/central/field-callback";
 import { CENTRAL_SESSION_MAX_AGE_SECONDS, FIELD_LOGIN_COOKIE_PATH } from "@/lib/central/field-sign-in";
 import { LOGIN_STATE_COOKIE } from "@/lib/central/login-state";
@@ -20,7 +25,10 @@ function redirect(request: NextRequest, location: string): NextResponse {
  *
  * One company that Central allows: a Sorted session scoped to that company, its
  * membership revision and its Central session generation (12 hours at most).
- * Several: the person is sent to Central's company list. Anything else returns to
+ * Several: the person is sent to Central's company list (with the hand-back on, a
+ * nonce for Central's answer goes in a 10-minute cookie sent only to the start
+ * route). A company chosen there comes back through the start route and is used
+ * here only after the checks in field-callback.ts. Anything else returns to
  * the sign-in page with a short code; no session is created.
  * Answers 404 unless TITAN_SORTED_CENTRAL_ENABLED is "true".
  */
@@ -53,6 +61,15 @@ export async function GET(request: NextRequest) {
   if (result.kind === "choose_in_central") {
     const res = NextResponse.redirect(result.location, 303);
     res.cookies.set(LOGIN_STATE_COOKIE, "", { path: FIELD_LOGIN_COOKIE_PATH, maxAge: 0, httpOnly: true });
+    if (result.handbackState) {
+      res.cookies.set(HANDBACK_STATE_COOKIE, result.handbackState, {
+        httpOnly: true,
+        secure: true,
+        sameSite: "lax",
+        path: HANDBACK_STATE_COOKIE_PATH,
+        maxAge: HANDBACK_STATE_MAX_AGE_SECONDS,
+      });
+    }
     return res;
   }
 
