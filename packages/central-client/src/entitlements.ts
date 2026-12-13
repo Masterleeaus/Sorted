@@ -13,6 +13,14 @@
 export const SORTED_CENTRAL_APPLICATION = 'field';
 
 export const SORTED_CAPABILITIES = ['jobs:read', 'visits:read'] as const;
+
+/**
+ * Every action Central grants Sorted on its `field` application. Mirrors the mapped keys for `sorted`
+ * in Central's packages/control-plane/product-entitlement-map.json; every sorted_* catalogue plan grants
+ * all five. `session:open` is the gate checked before a Sorted session is opened.
+ */
+export const SORTED_CENTRAL_ACTIONS = ['session:open', 'clients:read', 'jobs:read', 'visits:read', 'team:read'] as const;
+export type SortedCentralAction = (typeof SORTED_CENTRAL_ACTIONS)[number];
 export type SortedCapability = (typeof SORTED_CAPABILITIES)[number];
 
 export type CapabilityState = Readonly<{ allowed: boolean; reason: string }>;
@@ -72,7 +80,7 @@ export function createEntitlementReader(options: EntitlementReaderOptions) {
   const doFetch: EntitlementFetchLike = options.fetch ?? ((input, init) => fetch(input, init));
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
-  async function checkCapability(organisationId: string, capability: SortedCapability): Promise<CapabilityState> {
+  async function checkCapability(organisationId: string, capability: SortedCentralAction): Promise<CapabilityState> {
     let token: string;
     try {
       token = await options.accessToken();
@@ -129,7 +137,17 @@ export function createEntitlementReader(options: EntitlementReaderOptions) {
     return Object.freeze({ 'jobs:read': jobs, 'visits:read': visits });
   }
 
-  return { read };
+  /**
+   * Checks one Central action for one organisation, for example `session:open` at sign-in.
+   * Same fail-closed rules as read(). 401 gives reason `unauthenticated`; 429 and 503 give `http_429` and `http_503`.
+   */
+  async function check(organisationId: string, action: SortedCentralAction): Promise<CapabilityState> {
+    if (!ORGANISATION_ID.test(organisationId)) throw new EntitlementError('invalid_organisation');
+    if (!(SORTED_CENTRAL_ACTIONS as readonly string[]).includes(action)) throw new EntitlementError('invalid_config');
+    return checkCapability(organisationId, action);
+  }
+
+  return { read, check };
 }
 
 export type EntitlementReader = ReturnType<typeof createEntitlementReader>;

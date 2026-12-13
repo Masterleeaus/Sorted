@@ -64,19 +64,26 @@ const FORBIDDEN_TENANT_KEYS = new Set(['organisation_id', 'organization_id', 'te
 
 type CachedToken = { token: string; expiresAt: number };
 
-/** Reads TITAN_CENTRAL_* from the environment. Throws CentralServiceError('invalid_config') when one is missing. */
+/**
+ * Reads the service settings from the environment. Throws CentralServiceError('invalid_config') when one is missing.
+ *
+ * The first name in each pair is the one Central's provisioning tool (tools/logto-provision) writes into
+ * sorted.env; the second is the older Sorted name, still accepted so an existing secret store keeps working.
+ */
 export function readCentralServiceConfig(env: Readonly<Record<string, string | undefined>> = process.env): CentralServiceConfig {
-  const read = (name: string): string => {
-    const value = env[name];
-    if (typeof value !== 'string' || value.trim() === '') throw new CentralServiceError('invalid_config');
-    return value.trim();
+  const read = (...names: string[]): string => {
+    for (const name of names) {
+      const value = env[name];
+      if (typeof value === 'string' && value.trim() !== '') return value.trim();
+    }
+    throw new CentralServiceError('invalid_config');
   };
   return {
     origin: read('TITAN_CENTRAL_ORIGIN'),
-    tokenEndpoint: read('TITAN_CENTRAL_TOKEN_ENDPOINT'),
-    clientId: read('TITAN_CENTRAL_SERVICE_CLIENT_ID'),
-    clientSecret: read('TITAN_CENTRAL_SERVICE_CLIENT_SECRET'),
-    audience: read('TITAN_CENTRAL_PRODUCT_AUDIENCE'),
+    tokenEndpoint: read('TITAN_SERVICE_TOKEN_URL', 'TITAN_CENTRAL_TOKEN_ENDPOINT'),
+    clientId: read('TITAN_SERVICE_CLIENT_ID', 'TITAN_CENTRAL_SERVICE_CLIENT_ID'),
+    clientSecret: read('TITAN_SERVICE_CLIENT_SECRET', 'TITAN_CENTRAL_SERVICE_CLIENT_SECRET'),
+    audience: read('TITAN_SERVICE_RESOURCE', 'TITAN_CENTRAL_PRODUCT_AUDIENCE'),
   };
 }
 

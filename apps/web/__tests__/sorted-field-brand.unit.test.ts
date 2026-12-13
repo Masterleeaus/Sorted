@@ -13,6 +13,7 @@ const FIELD_SURFACES = [
   "app/app/assets/page.tsx",
   "app/app/OwnerDashboard.tsx",
   "app/(auth)/login/page.tsx",
+  "app/(auth)/login/LoginForm.tsx",
   "app/app/settings/page.tsx",
 ];
 

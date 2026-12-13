@@ -69,7 +69,7 @@ export function createServiceTokenProvider(
         },
         body: new URLSearchParams({
           grant_type: "client_credentials",
-          audience: config.audience,
+          resource: config.audience,
         }).toString(),
         signal: AbortSignal.timeout(10_000),
       });

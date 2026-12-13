@@ -36,3 +36,21 @@ export function fakeFetch(handler: (url: string, init?: RequestInit) => Response
   };
   return { fn, calls };
 }
+
+/** The names and shapes Central's tools/logto-provision writes into sorted.env (values are fakes). */
+export const SORTED_ENV = {
+  TITAN_SORTED_CENTRAL_ENABLED: "true",
+  TITAN_CENTRAL_ORIGIN: "https://central.test",
+  TITAN_OIDC_ISSUER: "https://auth.central.test/oidc",
+  TITAN_OIDC_JWKS_URI: "https://auth.central.test/oidc/jwks",
+  TITAN_OIDC_CLIENT_ID: "sorted-client-id",
+  TITAN_OIDC_CLIENT_SECRET: "sorted-client-secret-value",
+  TITAN_OIDC_REDIRECT_URI: "https://sorted.test/auth/titan/field/callback",
+  TITAN_OIDC_POST_LOGOUT_REDIRECT_URI: "https://sorted.test/",
+  TITAN_OIDC_RESOURCE: "urn:titan-central:app:sorted",
+  TITAN_OIDC_SCOPES: "openid profile email",
+  TITAN_SERVICE_TOKEN_URL: "https://auth.central.test/oidc/token",
+  TITAN_SERVICE_CLIENT_ID: "sorted-service-id",
+  TITAN_SERVICE_CLIENT_SECRET: "sorted-service-secret",
+  TITAN_SERVICE_RESOURCE: "urn:titan-central:product:sorted",
+} as const;

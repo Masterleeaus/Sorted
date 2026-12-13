@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   EntitlementError,
+  SORTED_CENTRAL_ACTIONS,
   SORTED_CENTRAL_APPLICATION,
   createEntitlementReader,
   type EntitlementFetchLike,
@@ -120,5 +121,23 @@ describe('Sorted entitlement reader', () => {
     expect(() => createEntitlementReader({ origin: 'http://central.example.invalid', accessToken: async () => TOKEN })).toThrowError(
       EntitlementError,
     );
+  });
+
+  it('checks one Central action, such as session:open at sign-in, with the same fail-closed rules', async () => {
+    const { fetchFn, calls } = stub((url) =>
+      url.searchParams.get('action') === 'session:open' ? json(200, { allowed: true, role: 'owner', reason: 'allowed' }) : json(503, {}),
+    );
+    const r = reader(fetchFn);
+
+    await expect(r.check(ORG, 'session:open')).resolves.toEqual({ allowed: true, reason: 'allowed' });
+    await expect(r.check(ORG, 'team:read')).resolves.toEqual({ allowed: false, reason: 'http_503' });
+    expect(new URL(calls[0]!.url).searchParams.get('application')).toBe('field');
+    await expect(r.check(ORG, 'billing:write' as never)).rejects.toMatchObject({ code: 'invalid_config' });
+    await expect(r.check('nope', 'session:open')).rejects.toMatchObject({ code: 'invalid_organisation' });
+    expect(calls).toHaveLength(2);
+  });
+
+  it("lists the five keys Central's sorted_* plans grant on field", () => {
+    expect([...SORTED_CENTRAL_ACTIONS]).toEqual(['session:open', 'clients:read', 'jobs:read', 'visits:read', 'team:read']);
   });
 });

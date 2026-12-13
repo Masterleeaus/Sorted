@@ -77,6 +77,20 @@ describe("central config", () => {
     expect(() => readCentralServiceConfig({ ...FULL_ENV, CENTRAL_SERVICE_AUDIENCE: undefined })).toThrow(/CENTRAL_SERVICE_AUDIENCE/);
   });
 
+  it("prefers the provisioning tool's TITAN_* service names", () => {
+    expect(readCentralServiceConfig({
+      TITAN_CENTRAL_ORIGIN: "https://titan.test",
+      TITAN_SERVICE_RESOURCE: "urn:titan-central:product:sorted",
+      TITAN_SERVICE_CLIENT_ID: "svc-id",
+      TITAN_SERVICE_CLIENT_SECRET: "svc-secret",
+    })).toEqual({
+      origin: "https://titan.test",
+      audience: "urn:titan-central:product:sorted",
+      clientId: "svc-id",
+      clientSecret: "svc-secret",
+    });
+  });
+
   it("requires an outbox secret of at least 32 characters", () => {
     expect(readCentralOutboxSecret(FULL_ENV)).toHaveLength(32);
     expect(() => readCentralOutboxSecret({ CENTRAL_OUTBOX_SECRET: "short" })).toThrow(/at least 32/);

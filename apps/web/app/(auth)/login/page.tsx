@@ -1,74 +1,31 @@
-"use client";
+import LoginForm from "./LoginForm";
+import { FIELD_SIGN_IN_ERRORS, FIELD_START_PATH, isCentralSignInEnabled, type FieldSignInError } from "@/lib/central/field-sign-in";
 
-import { useState } from "react";
-import { resolvePostLoginHref } from "@/lib/auth/post-login-destination";
+export const dynamic = "force-dynamic";
 
-export default function LoginPage() {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
+/** Messages for a refused sign-in through Titan Central. Codes only come from Sorted's own callback. */
+const CENTRAL_ERROR_MESSAGES: Record<FieldSignInError, string> = {
+  account_link_required: "Your Titan login is not linked to a Sorted account yet. Ask your company owner to link it.",
+  central_access_denied: "Your company's plan does not include Sorted, or your access was removed.",
+  central_sign_in_again: "Your Titan sign-in has expired. Please sign in again.",
+  central_unavailable: "Titan sign-in is not available right now. Please try again shortly.",
+  central_sign_in: "Titan sign-in did not finish. Please try again.",
+};
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setError("");
-    setLoading(true);
-
-    try {
-      const response = await fetch("/api/v1/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        setError(data.error?.message || "Login failed");
-        setLoading(false);
-        return;
-      }
-
-      const role = data.user?.role ?? "owner";
-      const isPhone = typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches;
-      const next = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("next") : null;
-      const dest = resolvePostLoginHref(role, {
-        cookieHeader: typeof document !== "undefined" ? document.cookie : null,
-        isPhone,
-        next,
-      });
-      window.location.replace(dest);
-    } catch {
-      setError("An unexpected error occurred");
-      setLoading(false);
-    }
-  }
-
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const params = await searchParams;
+  const code = typeof params.error === "string" ? params.error : null;
+  const centralError = code && (FIELD_SIGN_IN_ERRORS as readonly string[]).includes(code)
+    ? CENTRAL_ERROR_MESSAGES[code as FieldSignInError]
+    : null;
   return (
-    <div className="tz-login-page">
-      <div className="tg-login-go-brand">
-        <img src="/icons/icon-192.png" alt="" aria-hidden="true" />
-        <span><b>SORTED</b><small><i /> FIELD OPERATIONS</small></span>
-      </div>
-      <div className="login-card tz-login-card">
-        <span className="tz-eyebrow">SORTED · FIELD OPERATIONS</span>
-        <h1>Sign in</h1>
-        <p>Sign in to your Sorted workspace to manage field operations and assigned work.</p>
-
-        {error ? <div className="error-message" role="alert">{error}</div> : null}
-
-        <form onSubmit={handleSubmit}>
-          <div className="form-group">
-            <label htmlFor="email">Email</label>
-            <input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" placeholder="you@company.com" />
-          </div>
-          <div className="form-group">
-            <label htmlFor="password">Password</label>
-            <input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" placeholder="••••••••" />
-          </div>
-          <button type="submit" disabled={loading} className="login-button">
-            {loading ? "Signing in…" : "Enter Sorted"}
-          </button>
-        </form>
-      </div>
-    </div>
+    <LoginForm
+      centralSignInHref={isCentralSignInEnabled(process.env) ? FIELD_START_PATH : null}
+      initialError={centralError}
+    />
   );
 }

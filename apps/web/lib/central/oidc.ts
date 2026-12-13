@@ -26,6 +26,8 @@ export interface OidcDiscovery {
   readonly authorization_endpoint: string;
   readonly token_endpoint: string;
   readonly jwks_uri: string;
+  /** RP-initiated logout endpoint, when the provider publishes one. */
+  readonly end_session_endpoint?: string;
 }
 
 const ID_TOKEN_ALGORITHMS = ["RS256", "ES256", "ES384", "EdDSA"];
@@ -57,21 +59,39 @@ function assertHttpsUrl(value: unknown, field: string, issuerOrigin?: string): s
   return value;
 }
 
-/** Fetches and checks the discovery document. Endpoints must share the issuer's origin. */
-export async function fetchDiscovery(origin: string, fetchImpl: FetchLike): Promise<OidcDiscovery> {
-  const res = await fetchImpl(new URL("/.well-known/openid-configuration", origin).toString(), {
+/**
+ * Fetches and checks the discovery document. Endpoints must share the issuer's origin.
+ *
+ * With `expectedIssuer` (Logto: `https://<logto host>/oidc`), the document is read from
+ * `<issuer>/.well-known/openid-configuration` and its `issuer` must equal the configured value exactly.
+ */
+export async function fetchDiscovery(
+  origin: string,
+  fetchImpl: FetchLike,
+  options: { readonly expectedIssuer?: string } = {},
+): Promise<OidcDiscovery> {
+  const documentUrl = options.expectedIssuer !== undefined
+    ? `${options.expectedIssuer.replace(/\/+$/, "")}/.well-known/openid-configuration`
+    : new URL("/.well-known/openid-configuration", origin).toString();
+  const res = await fetchImpl(documentUrl, {
     headers: { accept: "application/json" },
     signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) throw new OidcError("discovery_failed", `discovery answered HTTP ${res.status}`);
   const body = (await res.json()) as Partial<Record<keyof OidcDiscovery, unknown>>;
   if (typeof body.issuer !== "string") throw new OidcError("bad_discovery", "discovery issuer is missing");
+  if (options.expectedIssuer !== undefined && body.issuer !== options.expectedIssuer) {
+    throw new OidcError("bad_discovery", "discovery issuer does not match the configured issuer");
+  }
   const issuerOrigin = new URL(assertHttpsUrl(body.issuer, "issuer")).origin;
   return {
     issuer: body.issuer,
     authorization_endpoint: assertHttpsUrl(body.authorization_endpoint, "authorization_endpoint", issuerOrigin),
     token_endpoint: assertHttpsUrl(body.token_endpoint, "token_endpoint", issuerOrigin),
     jwks_uri: assertHttpsUrl(body.jwks_uri, "jwks_uri", issuerOrigin),
+    ...(body.end_session_endpoint === undefined
+      ? {}
+      : { end_session_endpoint: assertHttpsUrl(body.end_session_endpoint, "end_session_endpoint", issuerOrigin) }),
   };
 }
 
@@ -101,7 +121,7 @@ export function createAuthorizationRequest(
     response_type: "code",
     client_id: config.clientId,
     redirect_uri: config.redirectUri,
-    scope: "openid",
+    scope: config.scope ?? "openid",
     resource: config.audience,
     state,
     nonce,
@@ -130,6 +150,8 @@ export async function exchangeAuthorizationCode(args: {
   code: string;
   verifier: string;
   fetch: FetchLike;
+  /** Also send the resource indicator on the token request, so Logto issues a JWT access token for it. */
+  includeResource?: boolean;
 }): Promise<{ idToken: string; accessToken: string | null }> {
   const { discovery, config } = args;
   const res = await args.fetch(discovery.token_endpoint, {
@@ -143,6 +165,7 @@ export async function exchangeAuthorizationCode(args: {
       code: args.code,
       redirect_uri: config.redirectUri,
       code_verifier: args.verifier,
+      ...(args.includeResource ? { resource: config.audience } : {}),
     }).toString(),
     signal: AbortSignal.timeout(10_000),
   });
