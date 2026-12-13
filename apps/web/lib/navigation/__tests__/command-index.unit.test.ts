@@ -2,19 +2,22 @@ import { describe, expect, it } from "vitest";
 import { COMMAND_INDEX, filterCommands } from "../command-index";
 
 describe("command index", () => {
-  it("exposes Today, Desk, and Tracking for the owner", () => {
+  it("exposes Command, Today, Tracking and Jobs for the owner, and no Desk or Pay destinations", () => {
     const labels = filterCommands("", "owner").map((c) => c.label);
-    expect(labels).toEqual(
-      expect.arrayContaining(["Today", "Desk", "Tracking", "Jobs", "Bills", "People"]),
-    );
+    expect(labels).toEqual(expect.arrayContaining(["Command", "Today", "Tracking", "Jobs", "Workforce"]));
     expect(labels).not.toContain("Clients");
-    expect(labels).not.toContain("Work Orders");
+    expect(labels).not.toContain("Desk");
+    expect(labels).not.toContain("Bills");
+    const hrefs = filterCommands("", "owner").map((c) => c.href);
+    expect(hrefs).not.toContain("/app/invoices");
+    expect(hrefs).not.toContain("/app/estimates");
   });
 
   it("hides office destinations from techs", () => {
     const hrefs = filterCommands("", "tech").map((c) => c.href);
     expect(hrefs).toContain("/app/my-work");
-    expect(hrefs).toContain("/app/visits");
+    expect(hrefs).toContain("/app/day-review");
+    expect(hrefs).not.toContain("/app/visits");
     expect(hrefs).not.toContain("/app/invoices");
     expect(hrefs).not.toContain("/app/timeline");
     expect(hrefs).not.toContain("/app/estimates");
@@ -23,8 +26,8 @@ describe("command index", () => {
   });
 
   it("filters by label and keywords", () => {
-    const hits = filterCommands("invoice", "owner");
-    expect(hits.some((c) => c.href.startsWith("/app/invoices"))).toBe(true);
+    const hits = filterCommands("gps", "owner");
+    expect(hits.some((c) => c.href === "/app/timeline")).toBe(true);
     expect(filterCommands("xyzzy", "owner")).toEqual([]);
   });
 
