@@ -38,6 +38,15 @@ describe.skipIf(!shouldRun)("worker runtime role (ai_fsm_worker)", () => {
   beforeAll(async () => {
     await admin.connect();
     await worker.connect();
+    // The deploy and migrate scripts create this table before the runtime roles
+    // are provisioned (scripts/db-migrate.sh). CI applies migrations with psql,
+    // so create it here the same way; the worker has no grant on it either way.
+    await admin.query(
+      `CREATE TABLE IF NOT EXISTS public.schema_migrations (
+         filename TEXT PRIMARY KEY,
+         applied_at TIMESTAMPTZ DEFAULT now()
+       )`,
+    );
     await admin.query(
       "INSERT INTO accounts (id, name) VALUES ($1, 'Worker sweep A'), ($2, 'Worker sweep B')",
       [accountA, accountB],
