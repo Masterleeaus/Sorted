@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client } from "pg";
+import { testClientIp } from "../../../test/client-ip";
 
 const RUN = Boolean(process.env.TEST_DATABASE_URL && process.env.TEST_BASE_URL);
 const BASE_URL = process.env.TEST_BASE_URL ?? "http://localhost:3000";
@@ -24,12 +25,15 @@ describe.skipIf(!RUN)("property contact API", () => {
   beforeAll(async () => {
     const login = await fetch(`${BASE_URL}/api/v1/auth/login`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-forwarded-for": `it-properties-${randomUUID()}` },
+      headers: { "Content-Type": "application/json", "x-forwarded-for": testClientIp() },
       body: JSON.stringify({ email: "admin@test.com", password: "password" }),
     });
     adminCookie = (login.headers.get("set-cookie") ?? "").split(";")[0];
-    const clients = await apiRequest("GET", "/api/v1/clients");
-    clientId = clients.data.data[0].id;
+    // The dev seed has no clients, so this suite makes its own instead of
+    // depending on rows left behind by other test files.
+    const created = await apiRequest("POST", "/api/v1/clients", { name: `Property Contact Test ${randomUUID().slice(0, 8)}` });
+    expect(created.status).toBe(201);
+    clientId = created.data.data.id;
   });
 
   afterAll(async () => {
@@ -42,6 +46,7 @@ describe.skipIf(!RUN)("property contact API", () => {
       await db.query(`DELETE FROM properties WHERE id = ANY($1::uuid[])`, [
         [propertyId, ownerlessPropertyId].filter(Boolean),
       ]);
+      if (clientId) await db.query(`DELETE FROM clients WHERE id = $1`, [clientId]).catch(() => undefined);
     } finally {
       await db.end();
     }

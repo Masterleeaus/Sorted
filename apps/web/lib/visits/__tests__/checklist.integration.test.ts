@@ -15,6 +15,7 @@
  */
 
 import { describe, it, expect, beforeAll } from "vitest";
+import { testClientIp } from "../../../test/client-ip";
 
 const RUN_INTEGRATION =
   !!process.env.TEST_DATABASE_URL && !!process.env.TEST_BASE_URL;
@@ -48,7 +49,7 @@ describe.skipIf(!RUN_INTEGRATION)("Visit Checklist API integration", () => {
     // Authenticate owner
     const ownerLogin = await fetch(`${BASE_URL}/api/v1/auth/login`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-forwarded-for": "it-visits-__tests__-checklist-integration-test-ts" },
+      headers: { "Content-Type": "application/json", "x-forwarded-for": testClientIp() },
       body: JSON.stringify({ email: "owner@test.com", password: "password" }),
     });
     ownerCookie = ownerLogin.headers.get("set-cookie") ?? "";
@@ -56,7 +57,7 @@ describe.skipIf(!RUN_INTEGRATION)("Visit Checklist API integration", () => {
     // Authenticate tech
     const techLogin = await fetch(`${BASE_URL}/api/v1/auth/login`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-forwarded-for": "it-visits-__tests__-checklist-integration-test-ts" },
+      headers: { "Content-Type": "application/json", "x-forwarded-for": testClientIp() },
       body: JSON.stringify({ email: "tech@test.com", password: "password" }),
     });
     techCookie = techLogin.headers.get("set-cookie") ?? "";
@@ -224,7 +225,7 @@ describe.skipIf(!RUN_INTEGRATION)("Visit Checklist API integration", () => {
       `${BASE_URL}/api/v1/visits/${testVisitId}/checklist/${itemId}`,
       {
         method: "PATCH",
-        headers: { "Content-Type": "application/json", "x-forwarded-for": "it-visits-__tests__-checklist-integration-test-ts" },
+        headers: { "Content-Type": "application/json", "x-forwarded-for": testClientIp() },
         body: JSON.stringify({ disposition: "ok" }),
       }
     );

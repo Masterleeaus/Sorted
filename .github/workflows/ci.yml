@@ -218,6 +218,10 @@ jobs:
         run: pnpm test:unit
 
       - name: Run database and HTTP integration tests
+        env:
+          # The HTTP tests send a unique valid X-Forwarded-For per simulated
+          # client. Trust one proxy hop so rate-limit and view keys separate.
+          TRUSTED_PROXY_COUNT: "1"
         run: |
           pnpm --filter @ai-fsm/web dev > /tmp/integration-server.log 2>&1 &
           server_pid=$!

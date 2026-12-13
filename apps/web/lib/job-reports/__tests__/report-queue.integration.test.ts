@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client, type PoolClient } from "pg";
 import { loadReportQueue, REPORT_QUEUE_PARAMS, REPORT_QUEUE_WHERE } from "../queue";
+import { testClientIp } from "../../../test/client-ip";
 
 // TASK-163: "Customer reports to send" queue + Needs Attention count.
 const RUN = Boolean(process.env.TEST_DATABASE_URL && process.env.TEST_BASE_URL);
@@ -35,7 +36,7 @@ describe.skipIf(!RUN)("customer report queue", () => {
   beforeAll(async () => {
     const login = await fetch(`${BASE_URL}/api/v1/auth/login`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-forwarded-for": `it-queue-${randomUUID()}` },
+      headers: { "Content-Type": "application/json", "x-forwarded-for": testClientIp() },
       body: JSON.stringify({ email: "admin@test.com", password: "password" }),
     });
     adminCookie = (login.headers.get("set-cookie") ?? "").split(";")[0];

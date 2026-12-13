@@ -21,6 +21,7 @@
 import { randomUUID } from "node:crypto";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { Client } from "pg";
+import { testClientIp } from "../../../test/client-ip";
 
 // HTTP integration: requires both a running DB and a running web server.
 const RUN_INTEGRATION =
@@ -66,7 +67,7 @@ describe.skipIf(!RUN_INTEGRATION)("Invoice conversion API integration", () => {
     // Authenticate admin
     const loginRes = await fetch(`${BASE_URL}/api/v1/auth/login`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-forwarded-for": "it-invoices-__tests__-invoices-integration-test-ts" },
+      headers: { "Content-Type": "application/json", "x-forwarded-for": testClientIp() },
       body: JSON.stringify({ email: "admin@test.com", password: "password" }),
     });
     const setCookie = loginRes.headers.get("set-cookie");
@@ -75,7 +76,7 @@ describe.skipIf(!RUN_INTEGRATION)("Invoice conversion API integration", () => {
     // Authenticate tech
     const techLogin = await fetch(`${BASE_URL}/api/v1/auth/login`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-forwarded-for": "it-invoices-__tests__-invoices-integration-test-ts" },
+      headers: { "Content-Type": "application/json", "x-forwarded-for": testClientIp() },
       body: JSON.stringify({ email: "tech@test.com", password: "password" }),
     });
     const techCookieHeader = techLogin.headers.get("set-cookie");
@@ -326,7 +327,7 @@ describe.skipIf(!RUN_INTEGRATION)("Sponsored invoice API integration", () => {
   beforeAll(async () => {
     const login = await fetch(`${BASE_URL}/api/v1/auth/login`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-forwarded-for": `it-sponsored-${randomUUID()}` },
+      headers: { "Content-Type": "application/json", "x-forwarded-for": testClientIp() },
       body: JSON.stringify({ email: "admin@test.com", password: "password" }),
     });
     adminCookie = (login.headers.get("set-cookie") ?? "").split(";")[0];

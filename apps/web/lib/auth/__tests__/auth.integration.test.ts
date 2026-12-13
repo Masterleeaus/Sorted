@@ -6,6 +6,7 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { testClientIp } from "../../../test/client-ip";
 
 const RUN_HTTP_INTEGRATION =
   !!process.env.TEST_BASE_URL && !!process.env.TEST_DATABASE_URL;
@@ -19,7 +20,7 @@ async function json<T>(response: Response): Promise<T> {
 describe.skipIf(!RUN_HTTP_INTEGRATION)("Auth API (HTTP integration)", () => {
   const BASE_URL = process.env.TEST_BASE_URL ?? "http://localhost:3000";
 
-  async function login(ip = `auth-test-${Date.now()}-${Math.random()}`) {
+  async function login(ip = testClientIp()) {
     return fetch(`${BASE_URL}/api/v1/auth/login`, {
       method: "POST",
       headers: {
@@ -45,7 +46,7 @@ describe.skipIf(!RUN_HTTP_INTEGRATION)("Auth API (HTTP integration)", () => {
     it("rejects unknown email with 401 INVALID_CREDENTIALS", async () => {
       const response = await fetch(`${BASE_URL}/api/v1/auth/login`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-forwarded-for": `unknown-${Date.now()}` },
+        headers: { "Content-Type": "application/json", "x-forwarded-for": testClientIp() },
         body: JSON.stringify({ email: `missing-${Date.now()}@test.com`, password: "password" }),
       });
 
@@ -56,7 +57,7 @@ describe.skipIf(!RUN_HTTP_INTEGRATION)("Auth API (HTTP integration)", () => {
     it("rejects wrong password with 401 INVALID_CREDENTIALS", async () => {
       const response = await fetch(`${BASE_URL}/api/v1/auth/login`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-forwarded-for": `wrong-${Date.now()}` },
+        headers: { "Content-Type": "application/json", "x-forwarded-for": testClientIp() },
         body: JSON.stringify({ email: "admin@test.com", password: "password-nope" }),
       });
 
@@ -67,7 +68,7 @@ describe.skipIf(!RUN_HTTP_INTEGRATION)("Auth API (HTTP integration)", () => {
     it("rejects invalid body with 400 VALIDATION_ERROR", async () => {
       const response = await fetch(`${BASE_URL}/api/v1/auth/login`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-forwarded-for": `invalid-${Date.now()}` },
+        headers: { "Content-Type": "application/json", "x-forwarded-for": testClientIp() },
         body: JSON.stringify({ email: "not-an-email", password: "x" }),
       });
 
@@ -76,7 +77,10 @@ describe.skipIf(!RUN_HTTP_INTEGRATION)("Auth API (HTTP integration)", () => {
     });
 
     it("rate-limits after 5 failed attempts from same IP", async () => {
-      const ip = `rate-${Date.now()}`;
+      // A valid, unique address: the server trusts X-Forwarded-For only for
+      // real IPs (TRUSTED_PROXY_COUNT=1 in CI); anything else shares the
+      // "unknown" bucket with every other login in the run.
+      const ip = testClientIp();
       const statuses: number[] = [];
 
       for (let i = 0; i < 6; i += 1) {

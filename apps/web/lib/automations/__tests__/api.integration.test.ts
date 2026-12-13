@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { Pool } from "pg";
+import { testClientIp } from "../../../test/client-ip";
 
 const RUN_INTEGRATION = !!process.env.TEST_DATABASE_URL && !!process.env.TEST_BASE_URL;
 
@@ -12,7 +13,7 @@ describe.skipIf(!RUN_INTEGRATION)("Automations API integration", () => {
   async function login(email: string): Promise<string> {
     const res = await fetch(`${BASE}/api/v1/auth/login`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-forwarded-for": "it-automations-__tests__-api-integration-test-ts" },
+      headers: { "Content-Type": "application/json", "x-forwarded-for": testClientIp() },
       body: JSON.stringify({ email, password: "password" }),
     });
     return (res.headers.get("set-cookie") ?? "").split(";")[0];
@@ -74,7 +75,7 @@ describe.skipIf(!RUN_INTEGRATION)("Automations API integration", () => {
       const fakeId = "00000000-0000-0000-0000-000000000001";
       const res = await fetch(BASE + "/api/v1/automations/" + fakeId + "/run", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-forwarded-for": "it-automations-__tests__-api-integration-test-ts" },
+        headers: { "Content-Type": "application/json", "x-forwarded-for": testClientIp() },
       });
       expect(res.status).toBe(401);
     });
