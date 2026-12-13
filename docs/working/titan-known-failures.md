@@ -54,3 +54,18 @@ Dropped from `packages/titan-platform/tests/interface-runtime-native.test.mjs`:
 - `runtime registry rejects duplicate contribution keys`. It covered `runtime.contributions.register` and the `duplicate-interface-contribution` error. The interface runtime exposes no contribution registry.
 
 The first test in the file was rewritten to use `runtime.presentation.compose` instead of `PresentationComposer`. The rewrite is kept. The file now has 4 tests, all passing.
+
+## 2026-12-13: suite is green (PR "Get CI green on main")
+
+`pnpm --filter @titan-zero/titan-platform test:unit`: 1675 tests, 1675 pass, 0 fail.
+
+- Builder file tests (#89): removed as decided on 2026-11-25 (PR #137).
+- directadmin-bridge (#90): 57 of the 60 tests only use committed source
+  (`src/directadmin-plugin.ts`, `src/security-boundary.ts`) and are kept. The 3
+  that mount the never-committed `apps/directadmin/*/cockpit.mjs` modules are
+  removed. Restoring those modules would mean writing them from scratch.
+- interface-runtime-native (#91): rewritten against `runtime.presentation.compose` (PR #135/#138).
+- five-tier delegation (#92): `titan.worker.place_call_agent` added to the org graph (PR #133).
+- Builder bridge (#93): explicit presentation component types are kept by the planner (PR #131).
+
+The Class B and Class C entries above are historical.
