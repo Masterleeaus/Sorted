@@ -43,3 +43,14 @@ Deleted (file-level failures, no test in these files ran):
 Not deleted: the test "Interaction presentation intent becomes review-only Builder proposal" in `tests/titan-builder-runtime-bridge.test.mjs`. It reads no missing file. It fails on a real assertion (summary banner before card), which is the Class C entry above. It stays red until the behaviour is decided.
 
 Still failing, not decided: the five-tier call qualification test (delegation worker not found), `tests/interface-runtime-native.test.mjs` (PresentationComposer), and the Builder bridge test above.
+
+## 2026-11-25: dropped tests for features missing from the runtime (issue #91, PR #135)
+
+Owner decision (final, 2026-11-25): drop these tests. Do not build the missing features.
+
+Dropped from `packages/titan-platform/tests/interface-runtime-native.test.mjs`:
+
+- `receipt presenter rejects cross-company projection`. It covered `presentReceipt`, which is not exported or defined anywhere in the runtime.
+- `runtime registry rejects duplicate contribution keys`. It covered `runtime.contributions.register` and the `duplicate-interface-contribution` error. The interface runtime exposes no contribution registry.
+
+The first test in the file was rewritten to use `runtime.presentation.compose` instead of `PresentationComposer`. The rewrite is kept. The file now has 4 tests, all passing.
