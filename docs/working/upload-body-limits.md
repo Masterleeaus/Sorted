@@ -31,10 +31,11 @@ The 413 response has this shape:
 | `POST /api/v1/account/logo` | 2 MB | 3 MB |
 | `POST /api/v1/expenses/scan-receipt` | 5 MB | 6 MB |
 | `POST /api/v1/materials/import` (multipart only) | 5 MB (decision, no prior cap) | 6 MB |
+| `POST /api/v1/clients/import` (JSON, up to 1,000 rows) | n/a | 5 MB (decision, no prior cap) |
 
 The caps are the constants `UPLOAD_BODY_LIMITS` in `body-limit.ts`. Change them there and in this table together.
 
-Not yet capped (see "Not covered" below): `POST /api/v1/clients/import` (JSON body, not multipart).
+JSON bodies use `readJsonWithLimit`, the same counting approach as the multipart helper: a declared Content-Length over the cap is refused before reading, and a streamed body stops at the cap.
 
 ## Production proxy
 
@@ -46,7 +47,6 @@ Record the value and the date here once it is set: **not yet set (unverified)**.
 
 ## Not covered
 
-- `POST /api/v1/clients/import` has no cap yet. It reads a JSON body, so it needs a separate JSON size limit (not covered by the multipart helper).
 - The proxy limit is documented, not verified by a test.
 
 ## Decisions

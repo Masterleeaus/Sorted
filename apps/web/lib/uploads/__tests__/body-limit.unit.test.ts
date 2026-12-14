@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { NextRequest } from "next/server";
-import { readMultipartWithLimit } from "../body-limit";
+import { readJsonWithLimit, readMultipartWithLimit } from "../body-limit";
 
 const BOUNDARY = "testboundary";
 const URL_ = "http://localhost/api/v1/test";
@@ -101,6 +101,66 @@ describe("readMultipartWithLimit", () => {
       body: "{not multipart",
     });
     const result = await readMultipartWithLimit(req, 4096);
+    expect(result).toEqual({ ok: false, reason: "invalid" });
+  });
+});
+
+describe("readJsonWithLimit", () => {
+  const jsonReq = (body: BodyInit, headers: Record<string, string> = {}) =>
+    new NextRequest(URL_, {
+      method: "POST",
+      body,
+      headers: { "content-type": "application/json", ...headers },
+      // @ts-expect-error duplex is required for streamed bodies in Node
+      duplex: "half",
+    });
+
+  /** A chunked JSON body with no Content-Length, `totalBytes` long. */
+  function streamedJson(totalBytes: number): ReadableStream<Uint8Array> {
+    const enc = new TextEncoder();
+    const chunk = new Uint8Array(64 * 1024).fill(32); // whitespace, so the JSON stays valid
+    let sent = 0;
+    let started = false;
+    return new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (!started) {
+          started = true;
+          controller.enqueue(enc.encode('{"rows":[]'));
+          return;
+        }
+        if (sent >= totalBytes) {
+          controller.enqueue(enc.encode("}"));
+          controller.close();
+          return;
+        }
+        controller.enqueue(chunk);
+        sent += chunk.byteLength;
+      },
+    });
+  }
+
+  it("parses a small JSON body under the cap", async () => {
+    const result = await readJsonWithLimit(jsonReq(JSON.stringify({ rows: [{ name: "A" }] })), 4096);
+    expect(result).toEqual({ ok: true, value: { rows: [{ name: "A" }] } });
+  });
+
+  it("refuses a declared Content-Length above the cap without reading the body", async () => {
+    const result = await readJsonWithLimit(jsonReq("{}", { "content-length": String(10 * 1024 * 1024) }), 4096);
+    expect(result).toEqual({ ok: false, reason: "too_large" });
+  });
+
+  it("refuses a chunked body that streams past the cap", async () => {
+    const result = await readJsonWithLimit(jsonReq(streamedJson(512 * 1024)), 256 * 1024);
+    expect(result).toEqual({ ok: false, reason: "too_large" });
+  });
+
+  it("refuses a body whose real size exceeds a lying Content-Length", async () => {
+    const result = await readJsonWithLimit(jsonReq(streamedJson(512 * 1024), { "content-length": "100" }), 256 * 1024);
+    expect(result).toEqual({ ok: false, reason: "too_large" });
+  });
+
+  it("reports malformed JSON as invalid, not too large", async () => {
+    const result = await readJsonWithLimit(jsonReq("{not json"), 4096);
     expect(result).toEqual({ ok: false, reason: "invalid" });
   });
 });
