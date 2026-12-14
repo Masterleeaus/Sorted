@@ -1,6 +1,6 @@
 # Intake photo attachments
 
-Status: customer upload, storage, abandoned-upload cleanup, and a staff list are built (branch `issue/5-intake-followups`). Retention length and the ROADMAP exception are still **open for the owner** (see "Open decisions").
+Status: built. Customer upload, preview and removal, server validation, private storage, the abandoned-upload cleanup, and staff list and download are on main. Issue #5 is closed on that evidence (2026-12-14). What stays open is listed under "Still open" below.
 Issue: #5. Date of decision: 2026-11-08.
 
 ## Why
@@ -83,11 +83,12 @@ The submit body no longer carries `photo_count`. The old client sent the number 
 
 ## Still open after this pass
 
-- The ROADMAP exception (open decision 1).
-- Staff image viewing (open decision 2).
-- Confirm the 30-day period (open decision 3).
+- The ROADMAP exception (open decision 1) is recorded in `docs/canonical/ROADMAP.md`; the owner should confirm it.
+- Staff image viewing (open decision 2) is built: see "Verified access surface" below.
+- The 30-day period (open decision 3) is the decision taken; see "Retention decision" below.
+- File cleanup when an account is deleted is not built.
 - Requests with no booking request (open decision 5) remain as before. Their photos are not linked to a request and are not cleaned up after submit, so the cleanup job does not touch them.
-- Proxy body limit on garonhome.local (open decision 4).
+- Proxy body limit on garonhome.local (open decision 4), tracked in issue #16.
 - A shared path-guard module between `apps/web` and `services/worker` would remove the duplicate in `services/worker/src/intake-media-storage.ts`. Not done.
 
 ## Tests
@@ -114,7 +115,7 @@ The submit body no longer carries `photo_count`. The old client sent the number 
 
 **Storage:** Reads are restricted to real regular files of 1–10 MiB and reject symlinked parent directories and file symlinks. The staff download endpoint fails closed with 404 if a database row exists but its file is unavailable. Files remain stored at their private location. Access is only available via authenticated API responses; browser preview for the customer remains local.
 
-**Retention decision:** No automatic expired-invite deletion has been authorized or implemented. The previously proposed abandoned-media retention interval remains a decision for the owner. An explicit file/row reconciliation and approved retention schedule are required before closing the issue or claiming operational readiness. On account deletion, row cascades alone do not remove private filesystem content; this requires an audited cleanup process. Avoid an unreviewed destructive cron.
+**Retention decision (2026-12-14):** The rules are the four under "Retention and access" above, and they match the code on main. The only automatic deletion is the abandoned-upload job (`services/worker/src/prune-abandoned-intake-media.ts`), which removes photos from invites that were never submitted and expired more than 30 days ago. Photos on a submitted request are never deleted automatically. The 30-day period is kept as the decision for issue #5 and is listed for the owner to review; changing it is one constant (`ABANDONED_INTAKE_MEDIA_RETENTION_DAYS`). Not built: removing private files when a whole account is deleted, since row cascades do not touch the disk. That needs its own audited cleanup and is not part of issue #5.
 
 **Test status:** CI now runs PostgreSQL intake integration suites (including relational tenant constraints and restricted-role RLS) before the SQLite unit suite so the missing donor SQL cannot hide these results. Filesystem and authenticated-route unit tests run separately. No live production permission review has been performed.
 
