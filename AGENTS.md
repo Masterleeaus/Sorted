@@ -1,3 +1,7 @@
+> **RETIRED REPOSITORY OVERRIDE — 14 December 2026:** This repository is a donor/source archive, not an active development target. Do not apply issue checklists, required checkbox completion, acceptance gates, or reopen-on-unchecked-task policies here. Close legacy issues as superseded/not planned without completing their historical task lists. Do not create new implementation tasks in this repository; transfer any still-needed requirement to Supercharged. The Supercharged master roadmap is authoritative.
+
+---
+
 # AGENTS.md - Execution Contract
 
 This repository uses AI-assisted development, but product direction is defined only by the canonical documentation set.
