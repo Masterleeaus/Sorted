@@ -69,9 +69,10 @@ jobs:
           TEST_DATABASE_URL: postgresql://knip@localhost:5432/knip
           TEST_BASE_URL: http://localhost:3000
         run: pnpm knip
-      - name: Reject new duplicate migration prefixes
+      - name: Reject new duplicate migration prefixes and migrations without a rollback note
         run: |
           node scripts/check-migration-prefixes.mjs
+          node scripts/check-migration-rollback.mjs
           node --test scripts/*.test.mjs
       - name: Reject tracked archives, env files, keys and logs (issue #34)
         run: node scripts/check-tracked-files.mjs
