@@ -57,6 +57,7 @@ import { POST as previewPost } from "../../expenses/import/preview/route";
 import { POST as logoPost } from "../../account/logo/route";
 import { POST as scanReceiptPost } from "../../expenses/scan-receipt/route";
 import { POST as materialsImportPost } from "../../materials/import/route";
+import { POST as clientsImportPost } from "../../clients/import/route";
 import { UPLOAD_BODY_LIMITS, formatLimit } from "@/lib/uploads/body-limit";
 
 const ID = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
@@ -152,5 +153,38 @@ describe("per-file checks still run after parsing", () => {
     expect(res.status).toBe(422);
     expect((await res.json()).error.message).toBe("Only image files are allowed");
     expect(fsMocks.writeFileSync).not.toHaveBeenCalled();
+  });
+});
+
+describe("clients import: oversized JSON body (#16)", () => {
+  const url = "http://localhost/api/v1/clients/import";
+
+  it("returns 413 from a declared Content-Length above the cap, before any database work", async () => {
+    const limit = UPLOAD_BODY_LIMITS.clientImport;
+    const req = new NextRequest(url, {
+      method: "POST",
+      headers: { "content-type": "application/json", "content-length": String(limit + 1) },
+      body: JSON.stringify({ rows: [] }),
+    });
+    const res = await clientsImportPost(req, {} as never);
+    expect(res.status).toBe(413);
+    const json = await res.json();
+    expect(json.error.code).toBe("PAYLOAD_TOO_LARGE");
+    expect(json.error.traceId).toBe(mockSession.traceId);
+    expect(json.error.message).toContain(formatLimit(limit));
+    expect(dbMocks.clientQuery).not.toHaveBeenCalled();
+  });
+
+  it("keeps the 400 for malformed JSON under the cap", async () => {
+    const req = new NextRequest(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{not json",
+    });
+    const res = await clientsImportPost(req, {} as never);
+    expect(res.status).toBe(400);
+    const json = await res.json();
+    expect(json.error.code).toBe("BAD_REQUEST");
+    expect(dbMocks.clientQuery).not.toHaveBeenCalled();
   });
 });

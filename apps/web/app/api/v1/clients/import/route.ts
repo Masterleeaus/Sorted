@@ -6,6 +6,7 @@ import { getPool } from "../../../../../lib/db";
 import { normalizeClientName } from "../../../../../lib/crm/normalization";
 import { logger } from "../../../../../lib/logger";
 import { companyIdFromSession } from "@/lib/db";
+import { payloadTooLargeResponse, readJsonWithLimit, UPLOAD_BODY_LIMITS } from "@/lib/uploads/body-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -42,13 +43,14 @@ export const POST = withAuth(async (request: NextRequest, session: AuthSession) 
     return NextResponse.json({ error: { code: "FORBIDDEN", message: "Not allowed" } }, { status: 403 });
   }
 
-  let rows: unknown[];
-  try {
-    const body = await request.json();
-    rows = Array.isArray(body.rows) ? body.rows : [];
-  } catch {
+  // #16: cap the JSON body before buffering it, like the multipart upload routes.
+  const body = await readJsonWithLimit(request, UPLOAD_BODY_LIMITS.clientImport);
+  if (!body.ok) {
+    if (body.reason === "too_large") return payloadTooLargeResponse(session.traceId, UPLOAD_BODY_LIMITS.clientImport);
     return NextResponse.json({ error: { code: "BAD_REQUEST", message: "Invalid JSON" } }, { status: 400 });
   }
+  const value = body.value as { rows?: unknown } | null;
+  const rows: unknown[] = value && Array.isArray(value.rows) ? value.rows : [];
 
   if (rows.length === 0) {
     return NextResponse.json({ error: { code: "BAD_REQUEST", message: "No rows provided" } }, { status: 400 });
