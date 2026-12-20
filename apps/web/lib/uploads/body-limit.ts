@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 /**
- * Bounded multipart parsing for upload routes.
+ * Bounded multipart and JSON parsing for upload and import routes.
  *
  * `request.formData()` buffers the whole body before any per-file check runs, so each
  * route first enforces a body cap:
@@ -33,6 +33,8 @@ export const UPLOAD_BODY_LIMITS = {
   expenseScanReceipt: 6 * MIB,
   /** Home Depot materials CSV import: 5 MB file. Decision for #16, no prior cap existed. */
   materialsImport: 6 * MIB,
+  /** Client import (JSON, up to 1,000 rows). Decision for #16, no prior cap existed. */
+  clientImport: 5 * MIB,
 } as const;
 
 export type UploadBodyLimit = (typeof UPLOAD_BODY_LIMITS)[keyof typeof UPLOAD_BODY_LIMITS];
@@ -99,6 +101,46 @@ export async function readMultipartWithLimit(request: NextRequest, maxBytes: num
     return { ok: true, formData };
   } catch {
     return { ok: false, reason: exceeded ? "too_large" : "invalid" };
+  }
+}
+
+export type JsonResult =
+  | { ok: true; value: unknown }
+  | { ok: false; reason: "too_large" | "invalid" };
+
+/**
+ * Bounded JSON parsing, the JSON counterpart of readMultipartWithLimit. A declared
+ * Content-Length above the cap is refused before reading; otherwise the body is counted as it
+ * streams and reading stops once the cap is passed.
+ */
+export async function readJsonWithLimit(request: NextRequest, maxBytes: number): Promise<JsonResult> {
+  if (declaredLengthExceeds(request, maxBytes)) {
+    return { ok: false, reason: "too_large" };
+  }
+  if (!request.body) {
+    return { ok: false, reason: "invalid" };
+  }
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      received += value.byteLength;
+      if (received > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        return { ok: false, reason: "too_large" };
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return { ok: false, reason: "invalid" };
+  }
+  try {
+    return { ok: true, value: JSON.parse(Buffer.concat(chunks).toString("utf8")) };
+  } catch {
+    return { ok: false, reason: "invalid" };
   }
 }
 
